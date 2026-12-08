@@ -11,6 +11,7 @@ export interface BookMetadata {
   addedAt: number
   lastOpenedAt: number | null
   progress: number
+  scrollRatio?: number
   readingTimeMinutes: number
   isSample?: boolean
 }

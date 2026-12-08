@@ -43,6 +43,39 @@ export async function getBookFile(id: string): Promise<Blob | null> {
   return fileStore.getItem<Blob>(id)
 }
 
+export async function markBookOpened(id: string): Promise<BookMetadata | null> {
+  const existing = await metaStore.getItem<BookMetadata>(id)
+  if (!existing) return null
+
+  const updated: BookMetadata = {
+    ...existing,
+    lastOpenedAt: Date.now(),
+  }
+  await metaStore.setItem(id, updated)
+  return updated
+}
+
+export async function updateBookProgress(
+  id: string,
+  progress: number,
+  scrollRatio: number,
+): Promise<BookMetadata | null> {
+  const existing = await metaStore.getItem<BookMetadata>(id)
+  if (!existing) return null
+
+  const clampedProgress = Math.min(100, Math.max(0, Math.round(progress)))
+  const clampedRatio = Math.min(1, Math.max(0, scrollRatio))
+
+  const updated: BookMetadata = {
+    ...existing,
+    progress: clampedProgress,
+    scrollRatio: clampedRatio,
+    lastOpenedAt: Date.now(),
+  }
+  await metaStore.setItem(id, updated)
+  return updated
+}
+
 export async function deleteBook(id: string): Promise<void> {
   await Promise.all([metaStore.removeItem(id), fileStore.removeItem(id)])
 }

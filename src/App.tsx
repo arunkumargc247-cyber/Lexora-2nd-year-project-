@@ -9,10 +9,10 @@ function App() {
   return (
     <BrowserRouter>
       <Routes>
+        <Route path="/read/:id" element={<ReaderPage />} />
         <Route element={<AppLayout />}>
           <Route path="/" element={<DashboardPage />} />
           <Route path="/library" element={<LibraryPage />} />
-          <Route path="/read/:id" element={<ReaderPage />} />
           <Route
             path="/vault"
             element={
