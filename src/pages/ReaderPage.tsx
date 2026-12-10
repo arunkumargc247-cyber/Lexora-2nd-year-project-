@@ -1,6 +1,8 @@
 import { AlertTriangle, ArrowLeft, BookOpen } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
+import { PdfControls } from '../components/PdfControls'
+import { PdfReader } from '../components/PdfReader'
 import { ReaderShell } from '../components/ReaderShell'
 import { TxtReader } from '../components/TxtReader'
 import {
@@ -14,11 +16,13 @@ import {
   getBookMetadata,
   markBookOpened,
   updateBookProgress,
+  updatePdfProgress,
 } from '../lib/storage'
 import type { BookMetadata } from '../types/book'
 
 interface LoadedBookState {
   meta: BookMetadata
+  fileBlob: Blob
   text: string | null
   initialScrollRatio: number
 }
@@ -37,21 +41,29 @@ export function ReaderPage() {
     id ? null : 'No book ID was provided.',
   )
 
-  const pendingSaveRef = useRef<{
+  // PDF reader state
+  const [pdfPage, setPdfPage] = useState(1)
+  const [pdfNumPages, setPdfNumPages] = useState(0)
+  const [pdfZoom, setPdfZoom] = useState(1)
+  const [effectivePdfZoom, setEffectivePdfZoom] = useState(1)
+  const [pdfFitToWidth, setPdfFitToWidth] = useState(true)
+  const [pdfDocError, setPdfDocError] = useState(false)
+
+  const pendingTxtSaveRef = useRef<{
     id: string
     progress: number
     ratio: number
   } | null>(null)
   const saveTimerRef = useRef<number | null>(null)
 
-  const flushProgressSave = useCallback(() => {
+  const flushTxtProgressSave = useCallback(() => {
     if (saveTimerRef.current !== null) {
       window.clearTimeout(saveTimerRef.current)
       saveTimerRef.current = null
     }
-    const pending = pendingSaveRef.current
+    const pending = pendingTxtSaveRef.current
     if (pending) {
-      pendingSaveRef.current = null
+      pendingTxtSaveRef.current = null
       void updateBookProgress(pending.id, pending.progress, pending.ratio)
     }
   }, [])
@@ -94,8 +106,25 @@ export function ReaderPage() {
             ? updatedMeta.scrollRatio
             : updatedMeta.progress / 100
 
+        if (updatedMeta.format === 'pdf') {
+          const restoredPage = Math.max(1, updatedMeta.pdfPage ?? 1)
+          const restoredZoom =
+            typeof updatedMeta.pdfZoom === 'number' && updatedMeta.pdfZoom > 0
+              ? updatedMeta.pdfZoom
+              : 1
+          const restoredFit = updatedMeta.pdfFitToWidth ?? true
+
+          setPdfPage(restoredPage)
+          setPdfZoom(restoredZoom)
+          setEffectivePdfZoom(restoredZoom)
+          setPdfFitToWidth(restoredFit)
+          setPdfNumPages(0)
+          setPdfDocError(false)
+        }
+
         setLoaded({
           meta: updatedMeta,
+          fileBlob,
           text,
           initialScrollRatio: initialRatio,
         })
@@ -122,28 +151,28 @@ export function ReaderPage() {
   }, [id])
 
   useEffect(() => {
-    const handlePageHide = () => flushProgressSave()
+    const handlePageHide = () => flushTxtProgressSave()
     window.addEventListener('pagehide', handlePageHide)
     window.addEventListener('beforeunload', handlePageHide)
 
     return () => {
       window.removeEventListener('pagehide', handlePageHide)
       window.removeEventListener('beforeunload', handlePageHide)
-      flushProgressSave()
+      flushTxtProgressSave()
     }
-  }, [flushProgressSave])
+  }, [flushTxtProgressSave])
 
   const handleChangePrefs = (next: ReaderPreferences) => {
     setPrefs(next)
     saveReaderPreferences(next)
   }
 
-  const handleProgressChange = useCallback(
+  const handleTxtProgressChange = useCallback(
     (nextProgress: number, scrollRatio: number) => {
       setProgress(nextProgress)
       if (!id) return
 
-      pendingSaveRef.current = {
+      pendingTxtSaveRef.current = {
         id,
         progress: nextProgress,
         ratio: scrollRatio,
@@ -154,9 +183,9 @@ export function ReaderPage() {
       }
       saveTimerRef.current = window.setTimeout(() => {
         saveTimerRef.current = null
-        const pending = pendingSaveRef.current
+        const pending = pendingTxtSaveRef.current
         if (pending) {
-          pendingSaveRef.current = null
+          pendingTxtSaveRef.current = null
           void updateBookProgress(pending.id, pending.progress, pending.ratio)
         }
       }, 80)
@@ -164,8 +193,54 @@ export function ReaderPage() {
     [id],
   )
 
+  const persistPdfState = useCallback(
+    (nextPage: number, totalPages: number, nextZoom: number, nextFit: boolean) => {
+      if (!id || totalPages <= 0) return
+      const nextProgress = Math.min(
+        100,
+        Math.max(0, Math.round((nextPage / totalPages) * 100)),
+      )
+      setProgress(nextProgress)
+      void updatePdfProgress(id, nextPage, totalPages, nextZoom, nextFit)
+    },
+    [id],
+  )
+
+  const handlePdfReady = useCallback(
+    (totalPages: number) => {
+      const clamped = Math.max(1, Math.min(totalPages, pdfPage))
+      setPdfNumPages(totalPages)
+      setPdfPage(clamped)
+      persistPdfState(clamped, totalPages, pdfZoom, pdfFitToWidth)
+    },
+    [pdfFitToWidth, pdfPage, pdfZoom, persistPdfState],
+  )
+
+  const handlePdfPageChange = (nextPage: number) => {
+    if (pdfNumPages <= 0) return
+    const clamped = Math.max(1, Math.min(pdfNumPages, nextPage))
+    setPdfPage(clamped)
+    persistPdfState(clamped, pdfNumPages, effectivePdfZoom, pdfFitToWidth)
+  }
+
+  const handlePdfZoomChange = (nextZoom: number) => {
+    setPdfFitToWidth(false)
+    setPdfZoom(nextZoom)
+    setEffectivePdfZoom(nextZoom)
+    persistPdfState(pdfPage, pdfNumPages, nextZoom, false)
+  }
+
+  const handleToggleFitToWidth = () => {
+    const nextFit = !pdfFitToWidth
+    setPdfFitToWidth(nextFit)
+    if (!nextFit) {
+      setPdfZoom(effectivePdfZoom)
+    }
+    persistPdfState(pdfPage, pdfNumPages, effectivePdfZoom, nextFit)
+  }
+
   const handleBack = () => {
-    flushProgressSave()
+    flushTxtProgressSave()
     if (window.history.length > 1) {
       navigate(-1)
     } else {
@@ -213,6 +288,9 @@ export function ReaderPage() {
     )
   }
 
+  const isTxt = loaded.meta.format === 'txt'
+  const isPdf = loaded.meta.format === 'pdf'
+
   return (
     <ReaderShell
       title={loaded.meta.title}
@@ -221,15 +299,42 @@ export function ReaderPage() {
       prefs={prefs}
       onChangePrefs={handleChangePrefs}
       onBack={handleBack}
+      showTypographyControls={isTxt}
+      readerControls={
+        isPdf ? (
+          <PdfControls
+            currentPage={pdfPage}
+            numPages={pdfNumPages}
+            effectiveZoom={effectivePdfZoom}
+            fitToWidth={pdfFitToWidth}
+            disabled={pdfDocError || pdfNumPages <= 0}
+            onPageChange={handlePdfPageChange}
+            onZoomChange={handlePdfZoomChange}
+            onToggleFitToWidth={handleToggleFitToWidth}
+          />
+        ) : undefined
+      }
     >
-      {loaded.meta.format === 'txt' && loaded.text !== null ? (
+      {isTxt && loaded.text !== null ? (
         <TxtReader
           content={loaded.text}
           fontSize={prefs.fontSize}
           lineHeight={prefs.lineHeight}
           theme={prefs.theme}
           initialScrollRatio={loaded.initialScrollRatio}
-          onProgressChange={handleProgressChange}
+          onProgressChange={handleTxtProgressChange}
+        />
+      ) : isPdf ? (
+        <PdfReader
+          key={loaded.meta.id}
+          fileBlob={loaded.fileBlob}
+          currentPage={pdfPage}
+          zoom={pdfZoom}
+          fitToWidth={pdfFitToWidth}
+          theme={prefs.theme}
+          onDocumentReady={handlePdfReady}
+          onEffectiveZoomChange={setEffectivePdfZoom}
+          onDocumentError={setPdfDocError}
         />
       ) : (
         <div className="mx-auto max-w-xl px-6 py-16 text-center font-sans">
@@ -237,8 +342,8 @@ export function ReaderPage() {
             {loaded.meta.format.toUpperCase()} reader coming soon
           </h2>
           <p className="mt-2 text-sm opacity-75">
-            Currently the shared reader supports TXT books. PDF and EPUB
-            support will be added in upcoming phases.
+            Currently the shared reader supports TXT and PDF books. EPUB
+            support will be added in the next phase.
           </p>
         </div>
       )}

@@ -76,6 +76,32 @@ export async function updateBookProgress(
   return updated
 }
 
+export async function updatePdfProgress(
+  id: string,
+  page: number,
+  numPages: number,
+  zoom: number,
+  fitToWidth: boolean,
+): Promise<BookMetadata | null> {
+  const existing = await metaStore.getItem<BookMetadata>(id)
+  if (!existing) return null
+
+  const safePage = Math.max(1, Math.min(numPages || 1, Math.round(page)))
+  const progress =
+    numPages > 0 ? Math.min(100, Math.max(0, Math.round((safePage / numPages) * 100))) : 0
+
+  const updated: BookMetadata = {
+    ...existing,
+    pdfPage: safePage,
+    pdfZoom: Number(zoom.toFixed(3)),
+    pdfFitToWidth: fitToWidth,
+    progress,
+    lastOpenedAt: Date.now(),
+  }
+  await metaStore.setItem(id, updated)
+  return updated
+}
+
 export async function deleteBook(id: string): Promise<void> {
   await Promise.all([metaStore.removeItem(id), fileStore.removeItem(id)])
 }

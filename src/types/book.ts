@@ -12,6 +12,9 @@ export interface BookMetadata {
   lastOpenedAt: number | null
   progress: number
   scrollRatio?: number
+  pdfPage?: number
+  pdfZoom?: number
+  pdfFitToWidth?: boolean
   readingTimeMinutes: number
   isSample?: boolean
 }

@@ -17,6 +17,8 @@ interface ReaderShellProps {
   prefs: ReaderPreferences
   onChangePrefs: (next: ReaderPreferences) => void
   onBack: () => void
+  showTypographyControls?: boolean
+  readerControls?: ReactNode
   children: ReactNode
 }
 
@@ -29,6 +31,8 @@ export function ReaderShell({
   prefs,
   onChangePrefs,
   onBack,
+  showTypographyControls = true,
+  readerControls,
   children,
 }: ReaderShellProps) {
   const themeStyle = READER_THEME_STYLES[prefs.theme]
@@ -51,7 +55,7 @@ export function ReaderShell({
     <div className="flex min-h-screen flex-col bg-[#0B0F19] text-slate-100">
       {/* Sticky Reader Toolbar — always stays in LEXORA dark theme */}
       <header className="sticky top-0 z-30 border-b border-[#263449] bg-[#0B0F19]/95 backdrop-blur-sm">
-        <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
+        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-2.5 px-4 py-3 sm:gap-3 sm:px-6">
           {/* Left: Back + Title */}
           <div className="flex min-w-0 flex-1 items-center gap-3">
             <button
@@ -75,8 +79,8 @@ export function ReaderShell({
             </div>
           </div>
 
-          {/* Right: Progress + Typography + Theme Controls */}
-          <div className="flex flex-wrap items-center gap-2 sm:gap-3">
+          {/* Right: Progress + Format-Specific Controls + Theme */}
+          <div className="flex flex-wrap items-center gap-2 sm:gap-2.5">
             {/* Progress Pill */}
             <span
               aria-label="Reading progress"
@@ -86,64 +90,70 @@ export function ReaderShell({
               {progress}%
             </span>
 
-            {/* Font Size A- / A+ */}
-            <div
-              role="group"
-              aria-label="Font size controls"
-              className="inline-flex items-center overflow-hidden rounded-lg border border-[#263449] bg-[#182235]"
-            >
-              <button
-                type="button"
-                onClick={decreaseFontSize}
-                disabled={prefs.fontSize <= MIN_FONT_SIZE}
-                aria-label="Decrease font size"
-                className="px-2.5 py-1 text-xs font-semibold text-slate-200 transition-colors hover:bg-[#263449] disabled:cursor-not-allowed disabled:opacity-40"
-              >
-                A-
-              </button>
-              <span
-                data-testid="font-size-value"
-                className="border-x border-[#263449] px-2 py-1 font-mono text-xs text-slate-300"
-              >
-                {prefs.fontSize}px
-              </span>
-              <button
-                type="button"
-                onClick={increaseFontSize}
-                disabled={prefs.fontSize >= MAX_FONT_SIZE}
-                aria-label="Increase font size"
-                className="px-2.5 py-1 text-xs font-semibold text-slate-200 transition-colors hover:bg-[#263449] disabled:cursor-not-allowed disabled:opacity-40"
-              >
-                A+
-              </button>
-            </div>
+            {readerControls}
 
-            {/* Line Height Control */}
-            <label className="inline-flex items-center gap-1.5 rounded-lg border border-[#263449] bg-[#182235] px-2.5 py-1 text-xs text-slate-200">
-              <AlignJustify className="h-3.5 w-3.5 text-[#38BDF8]" />
-              <span className="sr-only">Line height</span>
-              <select
-                aria-label="Line height"
-                value={prefs.lineHeight}
-                onChange={(event) =>
-                  onChangePrefs({
-                    ...prefs,
-                    lineHeight: Number(event.target.value),
-                  })
-                }
-                className="bg-transparent font-mono text-xs text-slate-100 outline-none"
-              >
-                {LINE_HEIGHT_OPTIONS.map((option) => (
-                  <option
-                    key={option.value}
-                    value={option.value}
-                    className="bg-[#182235]"
+            {showTypographyControls && (
+              <>
+                {/* Font Size A- / A+ */}
+                <div
+                  role="group"
+                  aria-label="Font size controls"
+                  className="inline-flex items-center overflow-hidden rounded-lg border border-[#263449] bg-[#182235]"
+                >
+                  <button
+                    type="button"
+                    onClick={decreaseFontSize}
+                    disabled={prefs.fontSize <= MIN_FONT_SIZE}
+                    aria-label="Decrease font size"
+                    className="px-2.5 py-1 text-xs font-semibold text-slate-200 transition-colors hover:bg-[#263449] disabled:cursor-not-allowed disabled:opacity-40"
                   >
-                    {option.label}
-                  </option>
-                ))}
-              </select>
-            </label>
+                    A-
+                  </button>
+                  <span
+                    data-testid="font-size-value"
+                    className="border-x border-[#263449] px-2 py-1 font-mono text-xs text-slate-300"
+                  >
+                    {prefs.fontSize}px
+                  </span>
+                  <button
+                    type="button"
+                    onClick={increaseFontSize}
+                    disabled={prefs.fontSize >= MAX_FONT_SIZE}
+                    aria-label="Increase font size"
+                    className="px-2.5 py-1 text-xs font-semibold text-slate-200 transition-colors hover:bg-[#263449] disabled:cursor-not-allowed disabled:opacity-40"
+                  >
+                    A+
+                  </button>
+                </div>
+
+                {/* Line Height Control */}
+                <label className="inline-flex items-center gap-1.5 rounded-lg border border-[#263449] bg-[#182235] px-2.5 py-1 text-xs text-slate-200">
+                  <AlignJustify className="h-3.5 w-3.5 text-[#38BDF8]" />
+                  <span className="sr-only">Line height</span>
+                  <select
+                    aria-label="Line height"
+                    value={prefs.lineHeight}
+                    onChange={(event) =>
+                      onChangePrefs({
+                        ...prefs,
+                        lineHeight: Number(event.target.value),
+                      })
+                    }
+                    className="bg-transparent font-mono text-xs text-slate-100 outline-none"
+                  >
+                    {LINE_HEIGHT_OPTIONS.map((option) => (
+                      <option
+                        key={option.value}
+                        value={option.value}
+                        className="bg-[#182235]"
+                      >
+                        {option.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </>
+            )}
 
             {/* Theme Selector (Reading Area Only) */}
             <div
@@ -188,7 +198,9 @@ export function ReaderShell({
         data-theme={prefs.theme}
         className={`flex-1 transition-colors duration-200 ${themeStyle.surfaceClass}`}
         style={{
-          fontFamily: 'Georgia, Cambria, "Times New Roman", serif',
+          fontFamily: showTypographyControls
+            ? 'Georgia, Cambria, "Times New Roman", serif'
+            : undefined,
         }}
       >
         {children}
