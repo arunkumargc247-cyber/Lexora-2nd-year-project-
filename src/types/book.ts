@@ -15,8 +15,16 @@ export interface BookMetadata {
   pdfPage?: number
   pdfZoom?: number
   pdfFitToWidth?: boolean
+  epubCfi?: string
   readingTimeMinutes: number
   isSample?: boolean
+}
+
+export interface TocItem {
+  id: string
+  href: string
+  label: string
+  subitems?: TocItem[]
 }
 
 export interface UploadIssue {

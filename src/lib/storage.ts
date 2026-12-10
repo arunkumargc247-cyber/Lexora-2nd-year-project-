@@ -23,6 +23,11 @@ const appStore = localforage.createInstance({
   storeName: 'app_state',
 })
 
+const epubLocationsStore = localforage.createInstance({
+  name: 'lexora',
+  storeName: 'epub_locations',
+})
+
 const SAMPLE_SEEDED_KEY = 'sampleSeededV1'
 
 let seedPromise: Promise<void> | null = null
@@ -102,8 +107,42 @@ export async function updatePdfProgress(
   return updated
 }
 
+export async function getEpubLocations(id: string): Promise<string | null> {
+  return epubLocationsStore.getItem<string>(id)
+}
+
+export async function saveEpubLocations(
+  id: string,
+  locationsJson: string,
+): Promise<void> {
+  await epubLocationsStore.setItem(id, locationsJson)
+}
+
+export async function updateEpubProgress(
+  id: string,
+  cfi: string,
+  progress: number,
+): Promise<BookMetadata | null> {
+  const existing = await metaStore.getItem<BookMetadata>(id)
+  if (!existing) return null
+
+  const clampedProgress = Math.min(100, Math.max(0, Math.round(progress)))
+  const updated: BookMetadata = {
+    ...existing,
+    epubCfi: cfi,
+    progress: clampedProgress,
+    lastOpenedAt: Date.now(),
+  }
+  await metaStore.setItem(id, updated)
+  return updated
+}
+
 export async function deleteBook(id: string): Promise<void> {
-  await Promise.all([metaStore.removeItem(id), fileStore.removeItem(id)])
+  await Promise.all([
+    metaStore.removeItem(id),
+    fileStore.removeItem(id),
+    epubLocationsStore.removeItem(id),
+  ])
 }
 
 export async function restoreSampleBook(): Promise<BookMetadata | null> {

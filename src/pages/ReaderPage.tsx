@@ -1,6 +1,8 @@
 import { AlertTriangle, ArrowLeft, BookOpen } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
+import { EpubControls } from '../components/EpubControls'
+import { EpubReader, type EpubReaderHandle } from '../components/EpubReader'
 import { PdfControls } from '../components/PdfControls'
 import { PdfReader } from '../components/PdfReader'
 import { ReaderShell } from '../components/ReaderShell'
@@ -16,6 +18,7 @@ import {
   getBookMetadata,
   markBookOpened,
   updateBookProgress,
+  updateEpubProgress,
   updatePdfProgress,
 } from '../lib/storage'
 import type { BookMetadata } from '../types/book'
@@ -48,6 +51,12 @@ export function ReaderPage() {
   const [effectivePdfZoom, setEffectivePdfZoom] = useState(1)
   const [pdfFitToWidth, setPdfFitToWidth] = useState(true)
   const [pdfDocError, setPdfDocError] = useState(false)
+
+  // EPUB reader state
+  const epubReaderRef = useRef<EpubReaderHandle>(null)
+  const [epubReady, setEpubReady] = useState(false)
+  const [epubChapter, setEpubChapter] = useState('')
+  const [epubTocOpen, setEpubTocOpen] = useState(false)
 
   const pendingTxtSaveRef = useRef<{
     id: string
@@ -120,6 +129,10 @@ export function ReaderPage() {
           setPdfFitToWidth(restoredFit)
           setPdfNumPages(0)
           setPdfDocError(false)
+        } else if (updatedMeta.format === 'epub') {
+          setEpubReady(false)
+          setEpubChapter('')
+          setEpubTocOpen(false)
         }
 
         setLoaded({
@@ -239,6 +252,15 @@ export function ReaderPage() {
     persistPdfState(pdfPage, pdfNumPages, effectivePdfZoom, nextFit)
   }
 
+  const handleEpubLocationChange = useCallback(
+    (cfi: string, nextProgress: number) => {
+      setProgress(nextProgress)
+      if (!id) return
+      void updateEpubProgress(id, cfi, nextProgress)
+    },
+    [id],
+  )
+
   const handleBack = () => {
     flushTxtProgressSave()
     if (window.history.length > 1) {
@@ -290,6 +312,7 @@ export function ReaderPage() {
 
   const isTxt = loaded.meta.format === 'txt'
   const isPdf = loaded.meta.format === 'pdf'
+  const isEpub = loaded.meta.format === 'epub'
 
   return (
     <ReaderShell
@@ -299,7 +322,8 @@ export function ReaderPage() {
       prefs={prefs}
       onChangePrefs={handleChangePrefs}
       onBack={handleBack}
-      showTypographyControls={isTxt}
+      showFontSizeControls={isTxt || isEpub}
+      showLineHeightControls={isTxt}
       readerControls={
         isPdf ? (
           <PdfControls
@@ -311,6 +335,15 @@ export function ReaderPage() {
             onPageChange={handlePdfPageChange}
             onZoomChange={handlePdfZoomChange}
             onToggleFitToWidth={handleToggleFitToWidth}
+          />
+        ) : isEpub ? (
+          <EpubControls
+            chapterTitle={epubChapter}
+            tocOpen={epubTocOpen}
+            disabled={!epubReady}
+            onToggleToc={() => setEpubTocOpen((open) => !open)}
+            onPrevPage={() => epubReaderRef.current?.prev()}
+            onNextPage={() => epubReaderRef.current?.next()}
           />
         ) : undefined
       }
@@ -336,15 +369,24 @@ export function ReaderPage() {
           onEffectiveZoomChange={setEffectivePdfZoom}
           onDocumentError={setPdfDocError}
         />
+      ) : isEpub ? (
+        <EpubReader
+          key={loaded.meta.id}
+          ref={epubReaderRef}
+          bookId={loaded.meta.id}
+          fileBlob={loaded.fileBlob}
+          initialCfi={loaded.meta.epubCfi}
+          theme={prefs.theme}
+          fontSize={prefs.fontSize}
+          tocOpen={epubTocOpen}
+          onCloseToc={() => setEpubTocOpen(false)}
+          onChapterChange={setEpubChapter}
+          onLocationChange={handleEpubLocationChange}
+          onReadyChange={setEpubReady}
+        />
       ) : (
         <div className="mx-auto max-w-xl px-6 py-16 text-center font-sans">
-          <h2 className="text-lg font-semibold">
-            {loaded.meta.format.toUpperCase()} reader coming soon
-          </h2>
-          <p className="mt-2 text-sm opacity-75">
-            Currently the shared reader supports TXT and PDF books. EPUB
-            support will be added in the next phase.
-          </p>
+          <h2 className="text-lg font-semibold">Unsupported format</h2>
         </div>
       )}
     </ReaderShell>

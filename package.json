@@ -10,6 +10,7 @@
     "preview": "vite preview"
   },
   "dependencies": {
+    "epubjs": "^0.3.93",
     "localforage": "^1.10.0",
     "lucide-react": "^1.88.0",
     "pdfjs-dist": "^6.5.438",
