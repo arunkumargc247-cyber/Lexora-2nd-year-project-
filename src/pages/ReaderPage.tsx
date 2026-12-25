@@ -428,6 +428,15 @@ export function ReaderPage() {
       <WordLookupPopover
         ref={popoverRef}
         selection={selection}
+        bookId={loaded.meta.id}
+        bookTitle={loaded.meta.title}
+        locationLabel={
+          isPdf
+            ? `Page ${pdfPage}`
+            : isEpub
+              ? epubChapter || 'EPUB'
+              : `${progress}%`
+        }
         targetLanguage={targetLanguage}
         onChangeTargetLanguage={handleChangeTargetLanguage}
         onClose={clearSelection}

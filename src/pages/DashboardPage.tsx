@@ -1,4 +1,5 @@
 import {
+  Archive,
   ArrowRight,
   BookCheck,
   BookOpen,
@@ -6,13 +7,30 @@ import {
   Library,
   Sparkles,
 } from 'lucide-react'
+import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { BookCover } from '../components/BookCover'
 import { useLibrary } from '../hooks/useLibrary'
 import { formatFileSize } from '../lib/validation'
+import { getVocabularyCount } from '../services/vocabularyService'
 
 export function DashboardPage() {
   const { books, loading, error } = useLibrary()
+  const [wordsLearned, setWordsLearned] = useState<number | null>(null)
+
+  useEffect(() => {
+    let active = true
+    getVocabularyCount()
+      .then((count) => {
+        if (active) setWordsLearned(count)
+      })
+      .catch(() => {
+        if (active) setWordsLearned(0)
+      })
+    return () => {
+      active = false
+    }
+  }, [])
 
   const continueBook =
     books
@@ -43,6 +61,11 @@ export function DashboardPage() {
       label: 'Completed',
       value: loading ? '—' : String(completedCount),
       icon: BookCheck,
+    },
+    {
+      label: 'Words learned',
+      value: wordsLearned === null ? '—' : String(wordsLearned),
+      icon: Archive,
     },
     {
       label: 'Reading Time',
@@ -80,7 +103,7 @@ export function DashboardPage() {
 
       {/* Stats Cards */}
       <section aria-label="Reading statistics">
-        <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+        <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-5">
           {stats.map(({ label, value, icon: Icon }) => (
             <div
               key={label}

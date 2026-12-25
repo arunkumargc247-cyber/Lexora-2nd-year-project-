@@ -4,6 +4,7 @@ import { DashboardPage } from './pages/DashboardPage'
 import { LibraryPage } from './pages/LibraryPage'
 import { PlaceholderPage } from './pages/PlaceholderPage'
 import { ReaderPage } from './pages/ReaderPage'
+import { VaultPage } from './pages/VaultPage'
 
 function App() {
   return (
@@ -13,15 +14,7 @@ function App() {
         <Route element={<AppLayout />}>
           <Route path="/" element={<DashboardPage />} />
           <Route path="/library" element={<LibraryPage />} />
-          <Route
-            path="/vault"
-            element={
-              <PlaceholderPage
-                title="Vocabulary Vault"
-                subtitle="Saved words and notes will appear here."
-              />
-            }
-          />
+          <Route path="/vault" element={<VaultPage />} />
           <Route
             path="/stats"
             element={

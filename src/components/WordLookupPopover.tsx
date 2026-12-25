@@ -1,8 +1,12 @@
 import {
   AlertCircle,
+  BookmarkCheck,
+  BookmarkPlus,
   BookOpenCheck,
+  Check,
   Languages,
   RefreshCw,
+  Trash2,
   Volume2,
   WifiOff,
   X,
@@ -22,10 +26,20 @@ import {
   translateText,
   type TranslationResult,
 } from '../services/translationService'
+import {
+  deleteWord,
+  findSavedWord,
+  normalizeWordKey,
+  saveWord,
+} from '../services/vocabularyService'
 import type { DictionaryLookupResult } from '../types/dictionary'
+import type { VocabularyEntry } from '../types/vocabulary'
 
 interface WordLookupPopoverProps {
   selection: SelectedWordInfo | null
+  bookId: string
+  bookTitle: string
+  locationLabel: string
   targetLanguage: string
   onChangeTargetLanguage: (code: string) => void
   onClose: () => void
@@ -77,9 +91,35 @@ function highlightWordInSentence(sentence: string, word: string) {
   )
 }
 
+function collectUniqueTerms(
+  lists: string[][],
+  limit = 8,
+): string[] {
+  const seen = new Set<string>()
+  const out: string[] = []
+  for (const list of lists) {
+    for (const item of list) {
+      const clean = item.trim()
+      if (!clean || seen.has(clean.toLowerCase())) continue
+      seen.add(clean.toLowerCase())
+      out.push(clean)
+      if (out.length >= limit) return out
+    }
+  }
+  return out
+}
+
 export const WordLookupPopover = forwardRef<HTMLDivElement, WordLookupPopoverProps>(
   function WordLookupPopover(
-    { selection, targetLanguage, onChangeTargetLanguage, onClose },
+    {
+      selection,
+      bookId,
+      bookTitle,
+      locationLabel,
+      targetLanguage,
+      onChangeTargetLanguage,
+      onClose,
+    },
     ref,
   ) {
     const innerRef = useRef<HTMLDivElement | null>(null)
@@ -112,11 +152,17 @@ export const WordLookupPopover = forwardRef<HTMLDivElement, WordLookupPopoverPro
       key: string
       result: TranslationResult
     } | null>(null)
+    const [savedState, setSavedState] = useState<{
+      key: string
+      entry: VocabularyEntry | null
+      justSaved?: boolean
+    } | null>(null)
+    const [isSaving, setIsSaving] = useState(false)
     const [isPlaying, setIsPlaying] = useState(false)
     const [position, setPosition] = useState<FloatingPosition>({
       top: 80,
       left: 16,
-      maxHeight: 440,
+      maxHeight: 460,
     })
 
     const lookupKey = selection ? `${selection.lookupTerm}::${retryTick}` : ''
@@ -128,6 +174,15 @@ export const WordLookupPopover = forwardRef<HTMLDivElement, WordLookupPopoverPro
     const entry = lookupState.status === 'found' ? lookupState.entry : null
     const firstDefinition =
       entry?.meanings[0]?.definitions[0]?.definition ?? null
+    const resolvedWord = entry?.word ?? selection?.word ?? ''
+    const saveCheckKey = selection
+      ? `${bookId}::${normalizeWordKey(resolvedWord)}`
+      : ''
+
+    const currentSavedEntry =
+      savedState && savedState.key === saveCheckKey ? savedState.entry : null
+    const showSavedConfirmation =
+      Boolean(savedState && savedState.key === saveCheckKey && savedState.justSaved)
 
     const showTranslation = targetLanguage !== 'en'
     const wordTxKey =
@@ -187,6 +242,24 @@ export const WordLookupPopover = forwardRef<HTMLDivElement, WordLookupPopoverPro
         cancelled = true
       }
     }, [selection, retryTick])
+
+    // Check if the word is already saved for the current book
+    useEffect(() => {
+      if (!selection || !resolvedWord) return
+
+      let cancelled = false
+      const targetKey = `${bookId}::${normalizeWordKey(resolvedWord)}`
+
+      void findSavedWord(bookId, resolvedWord).then((existing) => {
+        if (!cancelled) {
+          setSavedState({ key: targetKey, entry: existing })
+        }
+      })
+
+      return () => {
+        cancelled = true
+      }
+    }, [selection, bookId, resolvedWord])
 
     // Translate the selected word (cancels stale requests on word or language change)
     useEffect(() => {
@@ -260,7 +333,7 @@ export const WordLookupPopover = forwardRef<HTMLDivElement, WordLookupPopoverPro
 
         const measured = el.getBoundingClientRect()
         const popWidth = Math.min(measured.width || 400, vw - margin * 2)
-        const popHeight = measured.height || 300
+        const popHeight = measured.height || 320
 
         const spaceBelow = vh - rect.bottom - gap - margin
         const spaceAbove = rect.top - gap - margin
@@ -270,9 +343,9 @@ export const WordLookupPopover = forwardRef<HTMLDivElement, WordLookupPopoverPro
 
         if (spaceBelow >= popHeight || spaceBelow >= spaceAbove) {
           top = rect.bottom + gap
-          maxHeight = Math.max(180, Math.min(460, spaceBelow))
+          maxHeight = Math.max(180, Math.min(480, spaceBelow))
         } else {
-          maxHeight = Math.max(180, Math.min(460, spaceAbove))
+          maxHeight = Math.max(180, Math.min(480, spaceAbove))
           const effectiveHeight = Math.min(popHeight, maxHeight)
           top = Math.max(margin, rect.top - gap - effectiveHeight)
         }
@@ -305,6 +378,7 @@ export const WordLookupPopover = forwardRef<HTMLDivElement, WordLookupPopoverPro
       wordTxKey,
       resolvedMeaningTx,
       meaningTxKey,
+      savedState,
       isMobile,
     ])
 
@@ -354,6 +428,68 @@ export const WordLookupPopover = forwardRef<HTMLDivElement, WordLookupPopoverPro
       }
 
       speakWithBrowserTts(targetWord)
+    }
+
+    const handleSaveWord = async () => {
+      if (isSaving || currentSavedEntry) return
+      setIsSaving(true)
+      try {
+        const allSynonyms = collectUniqueTerms(
+          (entry?.meanings ?? []).map((m) => m.synonyms),
+        )
+        const allAntonyms = collectUniqueTerms(
+          (entry?.meanings ?? []).map((m) => m.antonyms),
+        )
+        const firstExample = (entry?.meanings ?? [])
+          .flatMap((m) => m.definitions)
+          .find((d) => Boolean(d.example))?.example
+
+        const result = await saveWord({
+          word: resolvedWord,
+          phonetic: entry?.phonetic,
+          englishDefinition: firstDefinition ?? '',
+          partOfSpeech: entry?.meanings[0]?.partOfSpeech ?? '',
+          wordTranslation:
+            wordTxState?.status === 'found'
+              ? wordTxState.translatedText
+              : undefined,
+          meaningTranslation:
+            meaningTxState?.status === 'found'
+              ? meaningTxState.translatedText
+              : undefined,
+          targetLanguage,
+          synonyms: allSynonyms,
+          antonyms: allAntonyms,
+          exampleSentence: firstExample,
+          contextSentence: selection.sentence,
+          bookId,
+          bookTitle,
+          location: locationLabel,
+        })
+
+        setSavedState({
+          key: saveCheckKey,
+          entry: result.entry,
+          justSaved: !result.duplicate,
+        })
+      } finally {
+        setIsSaving(false)
+      }
+    }
+
+    const handleRemoveSavedWord = async () => {
+      if (!currentSavedEntry || isSaving) return
+      setIsSaving(true)
+      try {
+        await deleteWord(currentSavedEntry.id)
+        setSavedState({
+          key: saveCheckKey,
+          entry: null,
+          justSaved: false,
+        })
+      } finally {
+        setIsSaving(false)
+      }
     }
 
     const translationError =
@@ -454,7 +590,52 @@ export const WordLookupPopover = forwardRef<HTMLDivElement, WordLookupPopoverPro
                   ))}
                 </select>
               </label>
+
+              {/* Save / Saved + Remove */}
+              {currentSavedEntry ? (
+                <div className="inline-flex items-center overflow-hidden rounded-md border border-emerald-500/40 bg-emerald-500/10 text-xs">
+                  <span
+                    data-testid="saved-word-badge"
+                    className="inline-flex items-center gap-1 px-2.5 py-1 font-medium text-emerald-300"
+                  >
+                    <BookmarkCheck className="h-3.5 w-3.5" />
+                    Saved
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => void handleRemoveSavedWord()}
+                    disabled={isSaving}
+                    aria-label="Remove from Vocabulary"
+                    className="inline-flex items-center gap-1 border-l border-emerald-500/30 px-2 py-1 text-rose-300 transition-colors hover:bg-rose-500/20 disabled:opacity-50"
+                  >
+                    <Trash2 className="h-3 w-3" />
+                    <span>Remove</span>
+                  </button>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => void handleSaveWord()}
+                  disabled={lookupState.status === 'loading' || isSaving}
+                  data-testid="save-vocabulary-button"
+                  className="inline-flex items-center gap-1.5 rounded-md bg-[#38BDF8] px-2.5 py-1 text-xs font-semibold text-[#0B0F19] transition-colors hover:bg-sky-300 disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  <BookmarkPlus className="h-3.5 w-3.5" />
+                  <span>{isSaving ? 'Saving...' : 'Save to Vocabulary'}</span>
+                </button>
+              )}
             </div>
+
+            {showSavedConfirmation && (
+              <p
+                role="status"
+                data-testid="save-confirmation"
+                className="mt-2 inline-flex items-center gap-1 text-xs font-medium text-emerald-300"
+              >
+                <Check className="h-3.5 w-3.5" />
+                Saved to Vocabulary Vault.
+              </p>
+            )}
           </div>
 
           <button
@@ -670,7 +851,7 @@ export const WordLookupPopover = forwardRef<HTMLDivElement, WordLookupPopoverPro
         role="dialog"
         aria-label={`Word lookup for ${selection.word}`}
         data-testid="word-lookup-popover"
-        className="fixed z-50 flex w-[400px] max-w-[calc(100vw-24px)] flex-col rounded-xl border border-[#263449] bg-[#182235] text-slate-100 shadow-2xl"
+        className="fixed z-50 flex w-[410px] max-w-[calc(100vw-24px)] flex-col rounded-xl border border-[#263449] bg-[#182235] text-slate-100 shadow-2xl"
         style={{
           top: `${position.top}px`,
           left: `${position.left}px`,
