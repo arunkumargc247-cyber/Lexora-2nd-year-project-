@@ -1,6 +1,7 @@
 import localforage from 'localforage'
 import type { StreakData } from '../types/streak'
 import {
+  addDays,
   createInitialStreakData,
   ensureDayRollover,
   getLocalDateString,
@@ -14,33 +15,64 @@ const streakStore = localforage.createInstance({
 })
 
 const STREAK_KEY = 'current'
+const CELEBRATED_DATE_KEY = 'celebratedDate'
+const ACK_FREEZE_DATE_KEY = 'acknowledgedFreezeDate'
 
-type StreakListener = (data: StreakData) => void
-const listeners = new Set<StreakListener>()
+export interface StreakStoreSnapshot {
+  data: StreakData
+  today: string
+  celebratedDate: string | null
+  acknowledgedFreezeDate: string | null
+  simulatedEvening: boolean
+}
 
-let cachedStreak: StreakData | null = null
-let writeQueue: Promise<StreakData> = Promise.resolve(createInitialStreakData())
+type SnapshotListener = (snapshot: StreakStoreSnapshot) => void
+const listeners = new Set<SnapshotListener>()
 
-function notify(data: StreakData): void {
-  cachedStreak = data
+let devSimulatedDate: string | null = null
+let devSimulatedEvening = false
+
+let cachedSnapshot: StreakStoreSnapshot | null = null
+let writeQueue: Promise<StreakStoreSnapshot> = Promise.resolve({
+  data: createInitialStreakData(),
+  today: getLocalDateString(),
+  celebratedDate: null,
+  acknowledgedFreezeDate: null,
+  simulatedEvening: false,
+})
+
+export function getEffectiveToday(): string {
+  if (import.meta.env.DEV && devSimulatedDate) {
+    return devSimulatedDate
+  }
+  return getLocalDateString()
+}
+
+function notify(snapshot: StreakStoreSnapshot): void {
+  cachedSnapshot = snapshot
   for (const listener of listeners) {
-    listener(data)
+    listener(snapshot)
   }
 }
 
-export function subscribeStreak(listener: StreakListener): () => void {
+export function subscribeStreak(listener: SnapshotListener): () => void {
   listeners.add(listener)
-  if (cachedStreak) {
-    listener(cachedStreak)
+  if (cachedSnapshot) {
+    listener(cachedSnapshot)
   }
   return () => {
     listeners.delete(listener)
   }
 }
 
-export async function loadStreakData(): Promise<StreakData> {
-  const today = getLocalDateString()
-  const stored = await streakStore.getItem<StreakData>(STREAK_KEY)
+export async function loadStreakData(): Promise<StreakStoreSnapshot> {
+  const today = getEffectiveToday()
+  const [stored, celebratedDate, acknowledgedFreezeDate] = await Promise.all([
+    streakStore.getItem<StreakData>(STREAK_KEY),
+    streakStore.getItem<string>(CELEBRATED_DATE_KEY),
+    streakStore.getItem<string>(ACK_FREEZE_DATE_KEY),
+  ])
+
   const base = stored ?? createInitialStreakData(today)
   const normalized = ensureDayRollover(base, today)
 
@@ -48,43 +80,130 @@ export async function loadStreakData(): Promise<StreakData> {
     await streakStore.setItem(STREAK_KEY, normalized)
   }
 
-  notify(normalized)
-  return normalized
+  const snapshot: StreakStoreSnapshot = {
+    data: normalized,
+    today,
+    celebratedDate: celebratedDate ?? null,
+    acknowledgedFreezeDate: acknowledgedFreezeDate ?? null,
+    simulatedEvening: import.meta.env.DEV ? devSimulatedEvening : false,
+  }
+  notify(snapshot)
+  return snapshot
 }
 
 function enqueueUpdate(
   updater: (current: StreakData, today: string) => StreakData,
-): Promise<StreakData> {
+): Promise<StreakStoreSnapshot> {
   const nextOp = writeQueue
-    .catch(() => createInitialStreakData(getLocalDateString()))
+    .catch(() => ({
+      data: createInitialStreakData(getEffectiveToday()),
+      today: getEffectiveToday(),
+      celebratedDate: null,
+      acknowledgedFreezeDate: null,
+      simulatedEvening: false,
+    }))
     .then(async () => {
-      const today = getLocalDateString()
+      const today = getEffectiveToday()
+      const [stored, celebratedDate, acknowledgedFreezeDate] =
+        await Promise.all([
+          streakStore.getItem<StreakData>(STREAK_KEY),
+          streakStore.getItem<string>(CELEBRATED_DATE_KEY),
+          streakStore.getItem<string>(ACK_FREEZE_DATE_KEY),
+        ])
+
       const current =
-        cachedStreak ??
-        (await streakStore.getItem<StreakData>(STREAK_KEY)) ??
-        createInitialStreakData(today)
+        cachedSnapshot?.data ?? stored ?? createInitialStreakData(today)
       const updated = updater(current, today)
       await streakStore.setItem(STREAK_KEY, updated)
-      notify(updated)
-      return updated
+
+      const snapshot: StreakStoreSnapshot = {
+        data: updated,
+        today,
+        celebratedDate: celebratedDate ?? null,
+        acknowledgedFreezeDate: acknowledgedFreezeDate ?? null,
+        simulatedEvening: import.meta.env.DEV ? devSimulatedEvening : false,
+      }
+      notify(snapshot)
+      return snapshot
     })
 
   writeQueue = nextOp
   return nextOp
 }
 
-export function addReadingSecondsToStreak(seconds: number): Promise<StreakData> {
-  return enqueueUpdate((current, today) =>
+export async function addReadingSecondsToStreak(
+  seconds: number,
+): Promise<StreakData> {
+  const snap = await enqueueUpdate((current, today) =>
     recordReadingSeconds(current, seconds, today),
   )
+  return snap.data
 }
 
-export function addWordToStreak(word: string): Promise<StreakData> {
-  return enqueueUpdate((current, today) =>
+export async function addWordToStreak(word: string): Promise<StreakData> {
+  const snap = await enqueueUpdate((current, today) =>
     recordWordActivity(current, word, today),
   )
+  return snap.data
 }
 
-export function rolloverStreakDay(): Promise<StreakData> {
-  return enqueueUpdate((current, today) => ensureDayRollover(current, today))
+export async function rolloverStreakDay(): Promise<StreakData> {
+  const snap = await enqueueUpdate((current, today) =>
+    ensureDayRollover(current, today),
+  )
+  return snap.data
+}
+
+export async function markStreakCelebrated(dateStr: string): Promise<void> {
+  await streakStore.setItem(CELEBRATED_DATE_KEY, dateStr)
+  if (cachedSnapshot) {
+    notify({
+      ...cachedSnapshot,
+      celebratedDate: dateStr,
+    })
+  }
+}
+
+export async function acknowledgeFreezeNotice(dateStr: string): Promise<void> {
+  await streakStore.setItem(ACK_FREEZE_DATE_KEY, dateStr)
+  if (cachedSnapshot) {
+    notify({
+      ...cachedSnapshot,
+      acknowledgedFreezeDate: dateStr,
+    })
+  }
+}
+
+// Dev-only simulator helpers (completely tree-shaken in production builds)
+export async function devAdvanceDays(days: number): Promise<void> {
+  if (!import.meta.env.DEV) return
+  const baseDate = getEffectiveToday()
+  devSimulatedDate = addDays(baseDate, days)
+  await loadStreakData()
+}
+
+export async function devToggleSimulatedEvening(): Promise<void> {
+  if (!import.meta.env.DEV) return
+  devSimulatedEvening = !devSimulatedEvening
+  await loadStreakData()
+}
+
+export async function devResetStreakData(): Promise<void> {
+  if (!import.meta.env.DEV) return
+  devSimulatedDate = null
+  devSimulatedEvening = false
+  const today = getLocalDateString()
+  const fresh = createInitialStreakData(today)
+  await Promise.all([
+    streakStore.setItem(STREAK_KEY, fresh),
+    streakStore.removeItem(CELEBRATED_DATE_KEY),
+    streakStore.removeItem(ACK_FREEZE_DATE_KEY),
+  ])
+  notify({
+    data: fresh,
+    today,
+    celebratedDate: null,
+    acknowledgedFreezeDate: null,
+    simulatedEvening: false,
+  })
 }

@@ -4,6 +4,7 @@ import { DashboardPage } from './pages/DashboardPage'
 import { LibraryPage } from './pages/LibraryPage'
 import { PlaceholderPage } from './pages/PlaceholderPage'
 import { ReaderPage } from './pages/ReaderPage'
+import { SettingsPage } from './pages/SettingsPage'
 import { VaultPage } from './pages/VaultPage'
 
 function App() {
@@ -24,15 +25,7 @@ function App() {
               />
             }
           />
-          <Route
-            path="/settings"
-            element={
-              <PlaceholderPage
-                title="Settings"
-                subtitle="Reader and storage preferences will appear here."
-              />
-            }
-          />
+          <Route path="/settings" element={<SettingsPage />} />
           <Route
             path="*"
             element={

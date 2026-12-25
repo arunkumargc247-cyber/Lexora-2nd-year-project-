@@ -1,7 +1,6 @@
 import { AlignJustify, ArrowLeft, Languages } from 'lucide-react'
-import type { ReactNode, RefObject } from 'react'
+import { useState, type ReactNode, type RefObject } from 'react'
 import { SUPPORTED_LANGUAGES } from '../lib/languages'
-import { StreakStatusText } from './StreakStatusText'
 import {
   FONT_SIZE_STEP,
   LINE_HEIGHT_OPTIONS,
@@ -11,6 +10,9 @@ import {
   type ReaderPreferences,
   type ReaderTheme,
 } from '../lib/readerPrefs'
+import { StreakAlerts } from './StreakAlerts'
+import { StreakBadge } from './StreakBadge'
+import { StreakModal } from './StreakModal'
 
 interface ReaderShellProps {
   title: string
@@ -46,6 +48,7 @@ export function ReaderShell({
   children,
 }: ReaderShellProps) {
   const themeStyle = READER_THEME_STYLES[prefs.theme]
+  const [streakModalOpen, setStreakModalOpen] = useState(false)
 
   const decreaseFontSize = () => {
     onChangePrefs({
@@ -89,11 +92,9 @@ export function ReaderShell({
             </div>
           </div>
 
-          {/* Right: Streak + Progress + Format-Specific Controls + Theme */}
+          {/* Right: Streak Badge + Progress + Format-Specific Controls + Theme */}
           <div className="flex flex-wrap items-center gap-2 sm:gap-2.5">
-            <span className="rounded-md border border-[#263449] bg-[#182235] px-2.5 py-1">
-              <StreakStatusText compact />
-            </span>
+            <StreakBadge onClick={() => setStreakModalOpen(true)} />
 
             {/* Progress Pill */}
             <span
@@ -227,6 +228,14 @@ export function ReaderShell({
         </div>
       </header>
 
+      {/* Streak Alerts inside reader (ignored by word selection) */}
+      <div
+        data-lookup-ignore="true"
+        className="mx-auto w-full max-w-6xl px-4 pt-3 empty:hidden sm:px-6"
+      >
+        <StreakAlerts />
+      </div>
+
       {/* Reading Area — theme and Georgia font apply here only */}
       <main
         ref={readingAreaRef}
@@ -241,6 +250,11 @@ export function ReaderShell({
       >
         {children}
       </main>
+
+      <StreakModal
+        open={streakModalOpen}
+        onClose={() => setStreakModalOpen(false)}
+      />
     </div>
   )
 }

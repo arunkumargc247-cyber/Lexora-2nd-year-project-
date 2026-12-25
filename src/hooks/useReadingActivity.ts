@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef } from 'react'
-import { getLocalDateString } from '../services/streakService'
 import {
   addReadingSecondsToStreak,
+  getEffectiveToday,
   rolloverStreakDay,
 } from '../services/streakStorage'
 
@@ -11,7 +11,7 @@ const SAVE_INTERVAL_SECONDS = 15
 export function useReadingActivity(enabled: boolean) {
   const lastActivityAtRef = useRef<number>(0)
   const unsavedSecondsRef = useRef<number>(0)
-  const activeDayRef = useRef<string>(getLocalDateString())
+  const activeDayRef = useRef<string>(getEffectiveToday())
 
   const flush = useCallback(() => {
     const secondsToSave = unsavedSecondsRef.current
@@ -28,7 +28,7 @@ export function useReadingActivity(enabled: boolean) {
     if (!enabled) return
 
     lastActivityAtRef.current = Date.now()
-    activeDayRef.current = getLocalDateString()
+    activeDayRef.current = getEffectiveToday()
 
     const handleUserActivity = () => {
       lastActivityAtRef.current = Date.now()
@@ -47,7 +47,7 @@ export function useReadingActivity(enabled: boolean) {
     }
 
     const tickInterval = window.setInterval(() => {
-      const today = getLocalDateString()
+      const today = getEffectiveToday()
       if (today !== activeDayRef.current) {
         // Midnight rollover while reader stays open
         flush()

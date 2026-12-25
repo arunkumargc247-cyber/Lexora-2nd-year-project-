@@ -5,8 +5,11 @@ import {
   LayoutDashboard,
   Settings,
 } from 'lucide-react'
+import { useState } from 'react'
 import { NavLink, Outlet } from 'react-router-dom'
-import { StreakStatusText } from './StreakStatusText'
+import { StreakAlerts } from './StreakAlerts'
+import { StreakBadge } from './StreakBadge'
+import { StreakModal } from './StreakModal'
 
 const NAV_ITEMS = [
   { to: '/', label: 'Dashboard', icon: LayoutDashboard, end: true },
@@ -17,17 +20,22 @@ const NAV_ITEMS = [
 ] as const
 
 export function AppLayout() {
+  const [streakModalOpen, setStreakModalOpen] = useState(false)
+
   return (
     <div className="min-h-screen bg-[#0B0F19] text-slate-100">
       {/* Desktop Sidebar */}
       <aside className="fixed inset-y-0 left-0 z-30 hidden w-64 flex-col border-r border-[#263449] bg-[#0B0F19] md:flex">
-        <div className="flex h-16 items-center gap-3 border-b border-[#263449] px-6">
-          <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#38BDF8]/15 text-[#38BDF8]">
-            <BookOpen className="h-4 w-4" />
+        <div className="flex h-16 items-center justify-between gap-2 border-b border-[#263449] px-5">
+          <div className="flex items-center gap-2.5">
+            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#38BDF8]/15 text-[#38BDF8]">
+              <BookOpen className="h-4 w-4" />
+            </div>
+            <span className="text-lg font-bold tracking-[0.22em] text-white">
+              LEXORA
+            </span>
           </div>
-          <span className="text-lg font-bold tracking-[0.22em] text-white">
-            LEXORA
-          </span>
+          <StreakBadge onClick={() => setStreakModalOpen(true)} />
         </div>
 
         <nav aria-label="Primary navigation" className="flex-1 space-y-1 p-4">
@@ -50,8 +58,7 @@ export function AppLayout() {
           ))}
         </nav>
 
-        <div className="space-y-1.5 border-t border-[#263449] px-5 py-4">
-          <StreakStatusText />
+        <div className="border-t border-[#263449] px-5 py-4">
           <p className="text-xs text-slate-500">Offline-first local reader</p>
         </div>
       </aside>
@@ -66,12 +73,13 @@ export function AppLayout() {
             LEXORA
           </span>
         </div>
-        <StreakStatusText compact />
+        <StreakBadge onClick={() => setStreakModalOpen(true)} />
       </header>
 
       {/* Main Content Area */}
       <main className="pb-24 md:pb-10 md:pl-64">
-        <div className="mx-auto max-w-6xl px-4 py-6 sm:px-6 lg:px-8">
+        <div className="mx-auto max-w-6xl space-y-6 px-4 py-6 sm:px-6 lg:px-8">
+          <StreakAlerts />
           <Outlet />
         </div>
       </main>
@@ -97,6 +105,11 @@ export function AppLayout() {
           </NavLink>
         ))}
       </nav>
+
+      <StreakModal
+        open={streakModalOpen}
+        onClose={() => setStreakModalOpen(false)}
+      />
     </div>
   )
 }

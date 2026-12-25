@@ -1,43 +1,60 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import {
   createInitialStreakData,
   ensureDayRollover,
   getDisplayStreak,
   getLocalDateString,
+  isDailyGoalMet,
 } from '../services/streakService'
 import {
+  acknowledgeFreezeNotice,
+  getEffectiveToday,
   loadStreakData,
+  markStreakCelebrated,
   subscribeStreak,
+  type StreakStoreSnapshot,
 } from '../services/streakStorage'
-import type { StreakData } from '../types/streak'
 
 export function useStreak() {
-  const [today, setToday] = useState(() => getLocalDateString())
-  const [data, setData] = useState<StreakData>(() =>
-    createInitialStreakData(today),
-  )
+  const [snapshot, setSnapshot] = useState<StreakStoreSnapshot>(() => {
+    const today = getEffectiveToday()
+    return {
+      data: createInitialStreakData(today),
+      today,
+      celebratedDate: null,
+      acknowledgedFreezeDate: null,
+      simulatedEvening: false,
+    }
+  })
   const [loading, setLoading] = useState(true)
 
   useEffect(() => {
     let active = true
-    const unsubscribe = subscribeStreak((nextData) => {
+    const unsubscribe = subscribeStreak((nextSnap) => {
       if (active) {
-        setData(nextData)
+        setSnapshot(nextSnap)
       }
     })
 
     loadStreakData()
       .then((loaded) => {
-        if (active) setData(loaded)
+        if (active) setSnapshot(loaded)
       })
       .finally(() => {
         if (active) setLoading(false)
       })
 
-    // Keep local date fresh if app stays open across midnight
+    // Detect real midnight rollover when app remains open
     const midnightTimer = window.setInterval(() => {
-      const currentDay = getLocalDateString()
-      setToday((prev) => (prev === currentDay ? prev : currentDay))
+      const realToday = getLocalDateString()
+      const effective = getEffectiveToday()
+      setSnapshot((prev) => {
+        if (prev.today === effective) return prev
+        return {
+          ...prev,
+          today: effective || realToday,
+        }
+      })
     }, 30_000)
 
     return () => {
@@ -47,12 +64,48 @@ export function useStreak() {
     }
   }, [])
 
-  const rolledData = ensureDayRollover(data, today)
-  const displayStreak = getDisplayStreak(rolledData, today)
+  const rolledData = ensureDayRollover(snapshot.data, snapshot.today)
+  const displayStreak = getDisplayStreak(rolledData, snapshot.today)
+  const goalComplete = isDailyGoalMet(rolledData)
+
+  const shouldCelebrate =
+    !loading &&
+    goalComplete &&
+    rolledData.lastCompletedDate === snapshot.today &&
+    snapshot.celebratedDate !== snapshot.today &&
+    displayStreak > 0
+
+  const latestFrozenDay =
+    rolledData.frozenDays.length > 0
+      ? rolledData.frozenDays[rolledData.frozenDays.length - 1]
+      : null
+
+  const shouldShowFreezeNotice =
+    !loading &&
+    latestFrozenDay !== null &&
+    snapshot.acknowledgedFreezeDate !== latestFrozenDay
+
+  const dismissCelebration = useCallback(() => {
+    void markStreakCelebrated(snapshot.today)
+  }, [snapshot.today])
+
+  const dismissFreezeNotice = useCallback(() => {
+    if (latestFrozenDay) {
+      void acknowledgeFreezeNotice(latestFrozenDay)
+    }
+  }, [latestFrozenDay])
 
   return {
     data: rolledData,
+    today: snapshot.today,
     displayStreak,
+    goalComplete,
+    shouldCelebrate,
+    latestFrozenDay,
+    shouldShowFreezeNotice,
+    simulatedEvening: snapshot.simulatedEvening,
     loading,
+    dismissCelebration,
+    dismissFreezeNotice,
   }
 }
