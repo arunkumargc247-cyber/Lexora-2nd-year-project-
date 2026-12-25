@@ -7,6 +7,8 @@ import { PdfControls } from '../components/PdfControls'
 import { PdfReader } from '../components/PdfReader'
 import { ReaderShell } from '../components/ReaderShell'
 import { TxtReader } from '../components/TxtReader'
+import { WordLookupPopover } from '../components/WordLookupPopover'
+import { useWordSelection } from '../hooks/useWordSelection'
 import {
   loadReaderPreferences,
   saveReaderPreferences,
@@ -34,6 +36,9 @@ export function ReaderPage() {
   const { id } = useParams<{ id: string }>()
   const navigate = useNavigate()
 
+  const readingAreaRef = useRef<HTMLElement | null>(null)
+  const popoverRef = useRef<HTMLDivElement | null>(null)
+
   const [prefs, setPrefs] = useState<ReaderPreferences>(() =>
     loadReaderPreferences(),
   )
@@ -43,6 +48,13 @@ export function ReaderPage() {
   const [error, setError] = useState<string | null>(
     id ? null : 'No book ID was provided.',
   )
+
+  const { selection, clearSelection, selectFromExternalRange } =
+    useWordSelection({
+      containerRef: readingAreaRef,
+      popoverRef,
+      enabled: Boolean(loaded),
+    })
 
   // PDF reader state
   const [pdfPage, setPdfPage] = useState(1)
@@ -231,12 +243,14 @@ export function ReaderPage() {
 
   const handlePdfPageChange = (nextPage: number) => {
     if (pdfNumPages <= 0) return
+    clearSelection()
     const clamped = Math.max(1, Math.min(pdfNumPages, nextPage))
     setPdfPage(clamped)
     persistPdfState(clamped, pdfNumPages, effectivePdfZoom, pdfFitToWidth)
   }
 
   const handlePdfZoomChange = (nextZoom: number) => {
+    clearSelection()
     setPdfFitToWidth(false)
     setPdfZoom(nextZoom)
     setEffectivePdfZoom(nextZoom)
@@ -244,6 +258,7 @@ export function ReaderPage() {
   }
 
   const handleToggleFitToWidth = () => {
+    clearSelection()
     const nextFit = !pdfFitToWidth
     setPdfFitToWidth(nextFit)
     if (!nextFit) {
@@ -262,6 +277,7 @@ export function ReaderPage() {
   )
 
   const handleBack = () => {
+    clearSelection()
     flushTxtProgressSave()
     if (window.history.length > 1) {
       navigate(-1)
@@ -315,80 +331,94 @@ export function ReaderPage() {
   const isEpub = loaded.meta.format === 'epub'
 
   return (
-    <ReaderShell
-      title={loaded.meta.title}
-      author={loaded.meta.author}
-      progress={progress}
-      prefs={prefs}
-      onChangePrefs={handleChangePrefs}
-      onBack={handleBack}
-      showFontSizeControls={isTxt || isEpub}
-      showLineHeightControls={isTxt}
-      readerControls={
-        isPdf ? (
-          <PdfControls
+    <>
+      <ReaderShell
+        title={loaded.meta.title}
+        author={loaded.meta.author}
+        progress={progress}
+        prefs={prefs}
+        onChangePrefs={handleChangePrefs}
+        onBack={handleBack}
+        showFontSizeControls={isTxt || isEpub}
+        showLineHeightControls={isTxt}
+        readingAreaRef={readingAreaRef}
+        readerControls={
+          isPdf ? (
+            <PdfControls
+              currentPage={pdfPage}
+              numPages={pdfNumPages}
+              effectiveZoom={effectivePdfZoom}
+              fitToWidth={pdfFitToWidth}
+              disabled={pdfDocError || pdfNumPages <= 0}
+              onPageChange={handlePdfPageChange}
+              onZoomChange={handlePdfZoomChange}
+              onToggleFitToWidth={handleToggleFitToWidth}
+            />
+          ) : isEpub ? (
+            <EpubControls
+              chapterTitle={epubChapter}
+              tocOpen={epubTocOpen}
+              disabled={!epubReady}
+              onToggleToc={() => {
+                clearSelection()
+                setEpubTocOpen((open) => !open)
+              }}
+              onPrevPage={() => epubReaderRef.current?.prev()}
+              onNextPage={() => epubReaderRef.current?.next()}
+            />
+          ) : undefined
+        }
+      >
+        {isTxt && loaded.text !== null ? (
+          <TxtReader
+            content={loaded.text}
+            fontSize={prefs.fontSize}
+            lineHeight={prefs.lineHeight}
+            theme={prefs.theme}
+            initialScrollRatio={loaded.initialScrollRatio}
+            onProgressChange={handleTxtProgressChange}
+          />
+        ) : isPdf ? (
+          <PdfReader
+            key={loaded.meta.id}
+            fileBlob={loaded.fileBlob}
             currentPage={pdfPage}
-            numPages={pdfNumPages}
-            effectiveZoom={effectivePdfZoom}
+            zoom={pdfZoom}
             fitToWidth={pdfFitToWidth}
-            disabled={pdfDocError || pdfNumPages <= 0}
-            onPageChange={handlePdfPageChange}
-            onZoomChange={handlePdfZoomChange}
-            onToggleFitToWidth={handleToggleFitToWidth}
+            theme={prefs.theme}
+            onDocumentReady={handlePdfReady}
+            onEffectiveZoomChange={setEffectivePdfZoom}
+            onDocumentError={setPdfDocError}
           />
         ) : isEpub ? (
-          <EpubControls
-            chapterTitle={epubChapter}
+          <EpubReader
+            key={loaded.meta.id}
+            ref={epubReaderRef}
+            bookId={loaded.meta.id}
+            fileBlob={loaded.fileBlob}
+            initialCfi={loaded.meta.epubCfi}
+            theme={prefs.theme}
+            fontSize={prefs.fontSize}
             tocOpen={epubTocOpen}
-            disabled={!epubReady}
-            onToggleToc={() => setEpubTocOpen((open) => !open)}
-            onPrevPage={() => epubReaderRef.current?.prev()}
-            onNextPage={() => epubReaderRef.current?.next()}
+            onCloseToc={() => setEpubTocOpen(false)}
+            onChapterChange={setEpubChapter}
+            onLocationChange={handleEpubLocationChange}
+            onReadyChange={setEpubReady}
+            onWordSelect={selectFromExternalRange}
+            onClearSelection={clearSelection}
           />
-        ) : undefined
-      }
-    >
-      {isTxt && loaded.text !== null ? (
-        <TxtReader
-          content={loaded.text}
-          fontSize={prefs.fontSize}
-          lineHeight={prefs.lineHeight}
-          theme={prefs.theme}
-          initialScrollRatio={loaded.initialScrollRatio}
-          onProgressChange={handleTxtProgressChange}
-        />
-      ) : isPdf ? (
-        <PdfReader
-          key={loaded.meta.id}
-          fileBlob={loaded.fileBlob}
-          currentPage={pdfPage}
-          zoom={pdfZoom}
-          fitToWidth={pdfFitToWidth}
-          theme={prefs.theme}
-          onDocumentReady={handlePdfReady}
-          onEffectiveZoomChange={setEffectivePdfZoom}
-          onDocumentError={setPdfDocError}
-        />
-      ) : isEpub ? (
-        <EpubReader
-          key={loaded.meta.id}
-          ref={epubReaderRef}
-          bookId={loaded.meta.id}
-          fileBlob={loaded.fileBlob}
-          initialCfi={loaded.meta.epubCfi}
-          theme={prefs.theme}
-          fontSize={prefs.fontSize}
-          tocOpen={epubTocOpen}
-          onCloseToc={() => setEpubTocOpen(false)}
-          onChapterChange={setEpubChapter}
-          onLocationChange={handleEpubLocationChange}
-          onReadyChange={setEpubReady}
-        />
-      ) : (
-        <div className="mx-auto max-w-xl px-6 py-16 text-center font-sans">
-          <h2 className="text-lg font-semibold">Unsupported format</h2>
-        </div>
-      )}
-    </ReaderShell>
+        ) : (
+          <div className="mx-auto max-w-xl px-6 py-16 text-center font-sans">
+            <h2 className="text-lg font-semibold">Unsupported format</h2>
+          </div>
+        )}
+      </ReaderShell>
+
+      <WordLookupPopover
+        ref={popoverRef}
+        selection={selection}
+        onClose={clearSelection}
+      />
+    </>
   )
 }

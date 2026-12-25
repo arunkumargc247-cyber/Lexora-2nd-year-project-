@@ -325,6 +325,7 @@ export function PdfReader({
       {!hasSelectableText && !pageRendering && (
         <div
           role="status"
+          data-lookup-ignore="true"
           className={`mx-auto mb-4 flex max-w-2xl items-center gap-2.5 rounded-lg border px-4 py-2.5 text-xs sm:text-sm ${themeStyle.dividerClass} ${
             theme === 'dark'
               ? 'bg-[#182235] text-amber-200'
@@ -361,7 +362,10 @@ export function PdfReader({
         />
 
         {pageRendering && (
-          <div className="pointer-events-none absolute top-3 right-3 inline-flex items-center gap-1.5 rounded-md bg-slate-900/75 px-2.5 py-1 text-xs text-slate-200 backdrop-blur-xs">
+          <div
+            data-lookup-ignore="true"
+            className="pointer-events-none absolute top-3 right-3 inline-flex items-center gap-1.5 rounded-md bg-slate-900/75 px-2.5 py-1 text-xs text-slate-200 backdrop-blur-xs"
+          >
             <Info className="h-3.5 w-3.5 text-[#38BDF8]" />
             <span>Rendering...</span>
           </div>

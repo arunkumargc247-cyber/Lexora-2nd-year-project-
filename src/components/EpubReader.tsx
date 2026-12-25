@@ -33,6 +33,12 @@ interface EpubReaderProps {
   onChapterChange: (chapterLabel: string) => void
   onLocationChange: (cfi: string, progress: number) => void
   onReadyChange: (ready: boolean) => void
+  onWordSelect?: (
+    range: Range,
+    boundaryRoot: HTMLElement,
+    iframeElement?: HTMLElement | null,
+  ) => void
+  onClearSelection?: () => void
 }
 
 const FONT_OBFUSCATION_URIS = new Set([
@@ -165,6 +171,8 @@ export const EpubReader = forwardRef<EpubReaderHandle, EpubReaderProps>(
       onChapterChange,
       onLocationChange,
       onReadyChange,
+      onWordSelect,
+      onClearSelection,
     },
     ref,
   ) {
@@ -180,6 +188,8 @@ export const EpubReader = forwardRef<EpubReaderHandle, EpubReaderProps>(
     const onChapterChangeRef = useRef(onChapterChange)
     const onLocationChangeRef = useRef(onLocationChange)
     const onReadyChangeRef = useRef(onReadyChange)
+    const onWordSelectRef = useRef(onWordSelect)
+    const onClearSelectionRef = useRef(onClearSelection)
 
     useEffect(() => {
       themeRef.current = theme
@@ -188,6 +198,8 @@ export const EpubReader = forwardRef<EpubReaderHandle, EpubReaderProps>(
       onChapterChangeRef.current = onChapterChange
       onLocationChangeRef.current = onLocationChange
       onReadyChangeRef.current = onReadyChange
+      onWordSelectRef.current = onWordSelect
+      onClearSelectionRef.current = onClearSelection
     }, [
       theme,
       fontSize,
@@ -195,6 +207,8 @@ export const EpubReader = forwardRef<EpubReaderHandle, EpubReaderProps>(
       onChapterChange,
       onLocationChange,
       onReadyChange,
+      onWordSelect,
+      onClearSelection,
     ])
 
     const [loading, setLoading] = useState(true)
@@ -203,10 +217,12 @@ export const EpubReader = forwardRef<EpubReaderHandle, EpubReaderProps>(
     const [activeTocHref, setActiveTocHref] = useState<string | null>(null)
 
     const goPrev = () => {
+      onClearSelectionRef.current?.()
       void renditionRef.current?.prev()
     }
 
     const goNext = () => {
+      onClearSelectionRef.current?.()
       void renditionRef.current?.next()
     }
 
@@ -228,11 +244,17 @@ export const EpubReader = forwardRef<EpubReaderHandle, EpubReaderProps>(
         if (tag === 'input' || tag === 'textarea' || tag === 'select') {
           return
         }
+        if (event.key === 'Escape') {
+          onClearSelectionRef.current?.()
+          return
+        }
         if (event.key === 'ArrowLeft') {
           event.preventDefault()
+          onClearSelectionRef.current?.()
           void renditionInstance?.prev()
         } else if (event.key === 'ArrowRight') {
           event.preventDefault()
+          onClearSelectionRef.current?.()
           void renditionInstance?.next()
         }
       }
@@ -261,18 +283,37 @@ export const EpubReader = forwardRef<EpubReaderHandle, EpubReaderProps>(
         }
       }
 
+      const handleIframeClick = (
+        _event: MouseEvent,
+        contents?: Contents,
+      ) => {
+        window.setTimeout(() => {
+          const sel = contents?.window?.getSelection()
+          if (!sel || sel.isCollapsed) {
+            onClearSelectionRef.current?.()
+          }
+        }, 16)
+      }
+
       const handleSelected = (cfiRange: string, contents: Contents) => {
-        const selected = contents.window?.getSelection()?.toString()?.trim()
-        if (selected) {
-          console.log('[LEXORA EPUB selected]', selected, { cfiRange })
+        const iframeEl =
+          (contents.window?.frameElement as HTMLElement | null) ??
+          viewerHostRef.current?.querySelector('iframe') ??
+          null
+        const boundaryRoot = contents.document?.body
+        if (!boundaryRoot) return
+
+        const sel = contents.window?.getSelection()
+        if (sel && sel.rangeCount > 0 && !sel.isCollapsed) {
+          onWordSelectRef.current?.(sel.getRangeAt(0), boundaryRoot, iframeEl)
           return
         }
+
         if (bookInstance) {
           void Promise.resolve(bookInstance.getRange(cfiRange))
             .then((range) => {
-              const text = range?.toString()?.trim()
-              if (text) {
-                console.log('[LEXORA EPUB selected]', text, { cfiRange })
+              if (range && !cancelled) {
+                onWordSelectRef.current?.(range, boundaryRoot, iframeEl)
               }
             })
             .catch(() => {})
@@ -401,6 +442,7 @@ export const EpubReader = forwardRef<EpubReaderHandle, EpubReaderProps>(
 
           rendition.on('relocated', handleRelocated)
           rendition.on('selected', handleSelected)
+          rendition.on('click', handleIframeClick)
           rendition.on('keydown', handleKeyDown)
           rendition.on('touchstart', handleTouchStart)
           rendition.on('touchend', handleTouchEnd)
@@ -469,6 +511,7 @@ export const EpubReader = forwardRef<EpubReaderHandle, EpubReaderProps>(
         if (renditionInstance) {
           renditionInstance.off('relocated', handleRelocated)
           renditionInstance.off('selected', handleSelected)
+          renditionInstance.off('click', handleIframeClick)
           renditionInstance.off('keydown', handleKeyDown)
           renditionInstance.off('touchstart', handleTouchStart)
           renditionInstance.off('touchend', handleTouchEnd)
@@ -493,6 +536,7 @@ export const EpubReader = forwardRef<EpubReaderHandle, EpubReaderProps>(
     }, [theme, fontSize])
 
     const handleSelectChapter = (href: string) => {
+      onClearSelectionRef.current?.()
       onCloseToc()
       void renditionRef.current?.display(href)
     }

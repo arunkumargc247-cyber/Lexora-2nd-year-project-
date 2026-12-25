@@ -113,6 +113,7 @@ export function TxtReader({
       ))}
 
       <div
+        data-lookup-ignore="true"
         className={`mt-14 border-t pt-6 text-center text-sm italic ${themeStyle.dividerClass} ${themeStyle.mutedClass}`}
       >
         — End of text —

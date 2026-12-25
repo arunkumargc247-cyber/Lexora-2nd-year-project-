@@ -1,5 +1,5 @@
 import { AlignJustify, ArrowLeft } from 'lucide-react'
-import type { ReactNode } from 'react'
+import type { ReactNode, RefObject } from 'react'
 import {
   FONT_SIZE_STEP,
   LINE_HEIGHT_OPTIONS,
@@ -20,6 +20,7 @@ interface ReaderShellProps {
   showFontSizeControls?: boolean
   showLineHeightControls?: boolean
   readerControls?: ReactNode
+  readingAreaRef?: RefObject<HTMLElement | null>
   children: ReactNode
 }
 
@@ -35,6 +36,7 @@ export function ReaderShell({
   showFontSizeControls = true,
   showLineHeightControls = true,
   readerControls,
+  readingAreaRef,
   children,
 }: ReaderShellProps) {
   const themeStyle = READER_THEME_STYLES[prefs.theme]
@@ -194,6 +196,7 @@ export function ReaderShell({
 
       {/* Reading Area — theme and Georgia font apply here only */}
       <main
+        ref={readingAreaRef}
         data-testid="reading-area"
         data-theme={prefs.theme}
         className={`flex flex-1 flex-col transition-colors duration-200 ${themeStyle.surfaceClass}`}
