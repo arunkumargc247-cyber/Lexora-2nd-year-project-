@@ -1,6 +1,7 @@
 import {
   AlertCircle,
   BookOpenCheck,
+  Languages,
   RefreshCw,
   Volume2,
   WifiOff,
@@ -14,12 +15,19 @@ import {
   useRef,
   useState,
 } from 'react'
+import { getLanguageLabel, SUPPORTED_LANGUAGES } from '../lib/languages'
 import type { SelectedWordInfo } from '../lib/textSelection'
 import { lookupWord } from '../services/dictionaryService'
+import {
+  translateText,
+  type TranslationResult,
+} from '../services/translationService'
 import type { DictionaryLookupResult } from '../types/dictionary'
 
 interface WordLookupPopoverProps {
   selection: SelectedWordInfo | null
+  targetLanguage: string
+  onChangeTargetLanguage: (code: string) => void
   onClose: () => void
 }
 
@@ -28,6 +36,9 @@ interface FloatingPosition {
   left: number
   maxHeight: number
 }
+
+const LOADING_LOOKUP_STATE = { status: 'loading' } as const
+const LOADING_TRANSLATION_STATE = { status: 'loading' } as const
 
 function useIsMobile(breakpointPx = 640): boolean {
   const [isMobile, setIsMobile] = useState(() =>
@@ -67,7 +78,10 @@ function highlightWordInSentence(sentence: string, word: string) {
 }
 
 export const WordLookupPopover = forwardRef<HTMLDivElement, WordLookupPopoverProps>(
-  function WordLookupPopover({ selection, onClose }, ref) {
+  function WordLookupPopover(
+    { selection, targetLanguage, onChangeTargetLanguage, onClose },
+    ref,
+  ) {
     const innerRef = useRef<HTMLDivElement | null>(null)
     const audioRef = useRef<HTMLAudioElement | null>(null)
 
@@ -85,22 +99,59 @@ export const WordLookupPopover = forwardRef<HTMLDivElement, WordLookupPopoverPro
 
     const isMobile = useIsMobile()
     const [retryTick, setRetryTick] = useState(0)
+    const [translationRetryTick, setTranslationRetryTick] = useState(0)
     const [resolvedLookup, setResolvedLookup] = useState<{
       key: string
       result: DictionaryLookupResult
+    } | null>(null)
+    const [resolvedWordTx, setResolvedWordTx] = useState<{
+      key: string
+      result: TranslationResult
+    } | null>(null)
+    const [resolvedMeaningTx, setResolvedMeaningTx] = useState<{
+      key: string
+      result: TranslationResult
     } | null>(null)
     const [isPlaying, setIsPlaying] = useState(false)
     const [position, setPosition] = useState<FloatingPosition>({
       top: 80,
       left: 16,
-      maxHeight: 400,
+      maxHeight: 440,
     })
 
     const lookupKey = selection ? `${selection.lookupTerm}::${retryTick}` : ''
     const lookupState: { status: 'loading' } | DictionaryLookupResult =
       resolvedLookup && resolvedLookup.key === lookupKey
         ? resolvedLookup.result
-        : { status: 'loading' }
+        : LOADING_LOOKUP_STATE
+
+    const entry = lookupState.status === 'found' ? lookupState.entry : null
+    const firstDefinition =
+      entry?.meanings[0]?.definitions[0]?.definition ?? null
+
+    const showTranslation = targetLanguage !== 'en'
+    const wordTxKey =
+      selection && showTranslation
+        ? `${selection.lookupTerm}::${targetLanguage}::${translationRetryTick}`
+        : ''
+    const meaningTxKey =
+      selection && showTranslation && firstDefinition
+        ? `${firstDefinition}::${targetLanguage}::${translationRetryTick}`
+        : ''
+
+    const wordTxState: { status: 'loading' } | TranslationResult | null =
+      !showTranslation || !selection
+        ? null
+        : resolvedWordTx && resolvedWordTx.key === wordTxKey
+          ? resolvedWordTx.result
+          : LOADING_TRANSLATION_STATE
+
+    const meaningTxState: { status: 'loading' } | TranslationResult | null =
+      !showTranslation || !selection || !firstDefinition
+        ? null
+        : resolvedMeaningTx && resolvedMeaningTx.key === meaningTxKey
+          ? resolvedMeaningTx.result
+          : LOADING_TRANSLATION_STATE
 
     const hasSpeechSupport =
       typeof window !== 'undefined' &&
@@ -137,6 +188,46 @@ export const WordLookupPopover = forwardRef<HTMLDivElement, WordLookupPopoverPro
       }
     }, [selection, retryTick])
 
+    // Translate the selected word (cancels stale requests on word or language change)
+    useEffect(() => {
+      if (!selection || targetLanguage === 'en') return
+
+      const controller = new AbortController()
+      const targetKey = `${selection.lookupTerm}::${targetLanguage}::${translationRetryTick}`
+
+      void translateText(selection.lookupTerm, targetLanguage, {
+        signal: controller.signal,
+      }).then((result) => {
+        if (!controller.signal.aborted && result.status !== 'cancelled') {
+          setResolvedWordTx({ key: targetKey, result })
+        }
+      })
+
+      return () => {
+        controller.abort()
+      }
+    }, [selection, targetLanguage, translationRetryTick])
+
+    // Translate the first English definition once available
+    useEffect(() => {
+      if (!selection || targetLanguage === 'en' || !firstDefinition) return
+
+      const controller = new AbortController()
+      const targetKey = `${firstDefinition}::${targetLanguage}::${translationRetryTick}`
+
+      void translateText(firstDefinition, targetLanguage, {
+        signal: controller.signal,
+      }).then((result) => {
+        if (!controller.signal.aborted && result.status !== 'cancelled') {
+          setResolvedMeaningTx({ key: targetKey, result })
+        }
+      })
+
+      return () => {
+        controller.abort()
+      }
+    }, [selection, firstDefinition, targetLanguage, translationRetryTick])
+
     // Stop any active audio on selection change or unmount
     const stopAudio = useCallback(() => {
       if (audioRef.current) {
@@ -168,8 +259,8 @@ export const WordLookupPopover = forwardRef<HTMLDivElement, WordLookupPopoverPro
         const rect = selection.rect
 
         const measured = el.getBoundingClientRect()
-        const popWidth = Math.min(measured.width || 380, vw - margin * 2)
-        const popHeight = measured.height || 260
+        const popWidth = Math.min(measured.width || 400, vw - margin * 2)
+        const popHeight = measured.height || 300
 
         const spaceBelow = vh - rect.bottom - gap - margin
         const spaceAbove = rect.top - gap - margin
@@ -179,9 +270,9 @@ export const WordLookupPopover = forwardRef<HTMLDivElement, WordLookupPopoverPro
 
         if (spaceBelow >= popHeight || spaceBelow >= spaceAbove) {
           top = rect.bottom + gap
-          maxHeight = Math.max(180, Math.min(420, spaceBelow))
+          maxHeight = Math.max(180, Math.min(460, spaceBelow))
         } else {
-          maxHeight = Math.max(180, Math.min(420, spaceAbove))
+          maxHeight = Math.max(180, Math.min(460, spaceAbove))
           const effectiveHeight = Math.min(popHeight, maxHeight)
           top = Math.max(margin, rect.top - gap - effectiveHeight)
         }
@@ -206,11 +297,19 @@ export const WordLookupPopover = forwardRef<HTMLDivElement, WordLookupPopoverPro
       updatePosition()
       window.addEventListener('resize', updatePosition)
       return () => window.removeEventListener('resize', updatePosition)
-    }, [selection, lookupState, isMobile])
+    }, [
+      selection,
+      resolvedLookup,
+      lookupKey,
+      resolvedWordTx,
+      wordTxKey,
+      resolvedMeaningTx,
+      meaningTxKey,
+      isMobile,
+    ])
 
     if (!selection) return null
 
-    const entry = lookupState.status === 'found' ? lookupState.entry : null
     const apiAudioUrl = entry?.audioUrl
     const canSpeak = Boolean(apiAudioUrl) || hasSpeechSupport
 
@@ -257,6 +356,44 @@ export const WordLookupPopover = forwardRef<HTMLDivElement, WordLookupPopoverPro
       speakWithBrowserTts(targetWord)
     }
 
+    const translationError =
+      wordTxState?.status === 'error'
+        ? wordTxState
+        : meaningTxState?.status === 'error'
+          ? meaningTxState
+          : null
+
+    const renderTranslationValue = (
+      state: { status: 'loading' } | TranslationResult | null,
+      testId: string,
+    ) => {
+      if (!state || state.status === 'loading') {
+        return <div className="mt-1 h-4 w-2/3 animate-pulse rounded bg-[#263449]" />
+      }
+      if (state.status === 'found') {
+        return (
+          <p data-testid={testId} className="mt-1 text-sm font-medium text-white">
+            {state.translatedText}
+          </p>
+        )
+      }
+      if (state.status === 'no_translation') {
+        return (
+          <p data-testid={testId} className="mt-1 text-xs italic text-slate-400">
+            {state.reason === 'unchanged'
+              ? 'No translation found (returned unchanged English text).'
+              : 'No translation found.'}
+          </p>
+        )
+      }
+      if (state.status === 'error') {
+        return (
+          <p className="mt-1 text-xs text-rose-300">{state.message}</p>
+        )
+      }
+      return null
+    }
+
     const cardContent = (
       <>
         {/* Popover Header */}
@@ -276,23 +413,48 @@ export const WordLookupPopover = forwardRef<HTMLDivElement, WordLookupPopoverPro
               )}
             </div>
 
-            {canSpeak ? (
-              <button
-                type="button"
-                onClick={handlePlayPronunciation}
-                aria-label="Play pronunciation"
-                className="mt-1.5 inline-flex items-center gap-1.5 rounded-md border border-[#263449] bg-[#0B0F19] px-2.5 py-1 text-xs font-medium text-slate-200 transition-colors hover:border-[#38BDF8]/60 hover:text-[#38BDF8]"
-              >
-                <Volume2
-                  className={`h-3.5 w-3.5 ${isPlaying ? 'text-[#38BDF8]' : ''}`}
-                />
-                <span>{isPlaying ? 'Playing...' : 'Listen'}</span>
-              </button>
-            ) : (
-              <p className="mt-1 text-[11px] text-slate-400">
-                Pronunciation audio is unavailable in this browser.
-              </p>
-            )}
+            <div className="mt-2 flex flex-wrap items-center gap-2">
+              {canSpeak ? (
+                <button
+                  type="button"
+                  onClick={handlePlayPronunciation}
+                  aria-label="Play pronunciation"
+                  className="inline-flex items-center gap-1.5 rounded-md border border-[#263449] bg-[#0B0F19] px-2.5 py-1 text-xs font-medium text-slate-200 transition-colors hover:border-[#38BDF8]/60 hover:text-[#38BDF8]"
+                >
+                  <Volume2
+                    className={`h-3.5 w-3.5 ${isPlaying ? 'text-[#38BDF8]' : ''}`}
+                  />
+                  <span>{isPlaying ? 'Playing...' : 'Listen'}</span>
+                </button>
+              ) : (
+                <p className="text-[11px] text-slate-400">
+                  Pronunciation audio is unavailable in this browser.
+                </p>
+              )}
+
+              {/* Popover Language Selector */}
+              <label className="inline-flex items-center gap-1.5 rounded-md border border-[#263449] bg-[#0B0F19] px-2 py-1 text-xs text-slate-200">
+                <Languages className="h-3.5 w-3.5 text-[#38BDF8]" />
+                <span className="sr-only">Translation language</span>
+                <select
+                  aria-label="Popover translation language"
+                  data-testid="popover-language-select"
+                  value={targetLanguage}
+                  onChange={(event) => onChangeTargetLanguage(event.target.value)}
+                  className="bg-transparent text-xs text-slate-100 outline-none"
+                >
+                  {SUPPORTED_LANGUAGES.map((lang) => (
+                    <option
+                      key={lang.code}
+                      value={lang.code}
+                      className="bg-[#182235]"
+                    >
+                      {lang.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
           </div>
 
           <button
@@ -307,6 +469,58 @@ export const WordLookupPopover = forwardRef<HTMLDivElement, WordLookupPopoverPro
 
         {/* Scrollable Body */}
         <div className="flex-1 space-y-4 overflow-y-auto px-4 py-3.5 text-sm">
+          {/* Translation Section (hidden when English is selected) */}
+          {showTranslation && (
+            <div
+              data-testid="translation-section"
+              className="space-y-2.5 rounded-lg border border-[#263449] bg-[#0B0F19]/80 p-3"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span
+                  data-testid="translation-language-pair"
+                  className="text-[11px] font-semibold uppercase tracking-wider text-[#38BDF8]"
+                >
+                  English → {getLanguageLabel(targetLanguage)}
+                </span>
+                {wordTxState?.status === 'found' && wordTxState.fromCache && (
+                  <span className="rounded bg-[#182235] px-1.5 py-0.5 text-[10px] text-slate-400">
+                    Cached
+                  </span>
+                )}
+              </div>
+
+              <div>
+                <h3 className="text-[11px] font-medium text-slate-400">
+                  Word translation
+                </h3>
+                {renderTranslationValue(wordTxState, 'word-translation-value')}
+              </div>
+
+              {firstDefinition && (
+                <div className="border-t border-[#263449]/70 pt-2">
+                  <h3 className="text-[11px] font-medium text-slate-400">
+                    Meaning translation
+                  </h3>
+                  {renderTranslationValue(
+                    meaningTxState,
+                    'meaning-translation-value',
+                  )}
+                </div>
+              )}
+
+              {translationError && (
+                <button
+                  type="button"
+                  onClick={() => setTranslationRetryTick((tick) => tick + 1)}
+                  className="inline-flex items-center gap-1.5 rounded-md border border-rose-400/40 bg-[#182235] px-2.5 py-1 text-xs font-medium text-rose-100 hover:bg-[#263449]"
+                >
+                  <RefreshCw className="h-3 w-3" />
+                  Retry translation
+                </button>
+              )}
+            </div>
+          )}
+
           {/* Captured Sentence Context */}
           <div className="rounded-lg border border-[#263449] bg-[#0B0F19]/80 p-3">
             <h3 className="text-[11px] font-semibold uppercase tracking-wider text-[#38BDF8]">
@@ -320,7 +534,7 @@ export const WordLookupPopover = forwardRef<HTMLDivElement, WordLookupPopoverPro
             </p>
           </div>
 
-          {/* Lookup Body */}
+          {/* English Dictionary Body */}
           {lookupState.status === 'loading' ? (
             <div data-testid="lookup-skeleton" className="space-y-3">
               <div className="h-3.5 w-20 animate-pulse rounded bg-[#263449]" />
@@ -368,7 +582,7 @@ export const WordLookupPopover = forwardRef<HTMLDivElement, WordLookupPopoverPro
                     {meaning.partOfSpeech}
                   </span>
 
-                  <ol className="space-y-2 pl-4 text-xs leading-relaxed text-slate-200 list-decimal">
+                  <ol className="list-decimal space-y-2 pl-4 text-xs leading-relaxed text-slate-200">
                     {meaning.definitions.map((def, dIdx) => (
                       <li key={dIdx} className="space-y-1">
                         <p>{def.definition}</p>
@@ -420,20 +634,28 @@ export const WordLookupPopover = forwardRef<HTMLDivElement, WordLookupPopoverPro
 
         {/* Footer Attribution Note */}
         <div className="border-t border-[#263449] px-4 py-2 text-[11px] text-slate-400">
-          The selected word is sent to dictionaryapi.dev.
+          The selected word and its meaning are sent to dictionaryapi.dev and
+          MyMemory for translation.
         </div>
       </>
     )
 
     if (isMobile) {
       return (
-        <div className="fixed inset-0 z-50 flex items-end bg-black/45">
+        <div
+          className="fixed inset-0 z-50 flex items-end bg-black/45"
+          onClick={(event) => {
+            if (event.target === event.currentTarget) {
+              onClose()
+            }
+          }}
+        >
           <div
             ref={setMergedRef}
             role="dialog"
             aria-label={`Word lookup for ${selection.word}`}
             data-testid="word-lookup-popover"
-            className="flex max-h-[68vh] w-full flex-col rounded-t-2xl border-t border-[#263449] bg-[#182235] text-slate-100 shadow-2xl"
+            className="flex max-h-[70vh] w-full flex-col rounded-t-2xl border-t border-[#263449] bg-[#182235] text-slate-100 shadow-2xl"
           >
             <div className="mx-auto mt-2 h-1 w-10 rounded-full bg-[#263449]" />
             {cardContent}
@@ -448,7 +670,7 @@ export const WordLookupPopover = forwardRef<HTMLDivElement, WordLookupPopoverPro
         role="dialog"
         aria-label={`Word lookup for ${selection.word}`}
         data-testid="word-lookup-popover"
-        className="fixed z-50 flex w-[380px] max-w-[calc(100vw-24px)] flex-col rounded-xl border border-[#263449] bg-[#182235] text-slate-100 shadow-2xl"
+        className="fixed z-50 flex w-[400px] max-w-[calc(100vw-24px)] flex-col rounded-xl border border-[#263449] bg-[#182235] text-slate-100 shadow-2xl"
         style={{
           top: `${position.top}px`,
           left: `${position.left}px`,

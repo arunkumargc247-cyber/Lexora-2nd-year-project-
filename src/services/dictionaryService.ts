@@ -5,7 +5,7 @@ import type {
 } from '../types/dictionary'
 
 const DICTIONARY_API_BASE = 'https://api.dictionaryapi.dev/api/v2/entries/en'
-const REQUEST_TIMEOUT_MS = 8000
+const REQUEST_TIMEOUT_MS = 12000
 
 interface ApiPhonetic {
   text?: string

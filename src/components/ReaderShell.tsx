@@ -1,5 +1,6 @@
-import { AlignJustify, ArrowLeft } from 'lucide-react'
+import { AlignJustify, ArrowLeft, Languages } from 'lucide-react'
 import type { ReactNode, RefObject } from 'react'
+import { SUPPORTED_LANGUAGES } from '../lib/languages'
 import {
   FONT_SIZE_STEP,
   LINE_HEIGHT_OPTIONS,
@@ -16,6 +17,8 @@ interface ReaderShellProps {
   progress: number
   prefs: ReaderPreferences
   onChangePrefs: (next: ReaderPreferences) => void
+  targetLanguage: string
+  onChangeTargetLanguage: (code: string) => void
   onBack: () => void
   showFontSizeControls?: boolean
   showLineHeightControls?: boolean
@@ -32,6 +35,8 @@ export function ReaderShell({
   progress,
   prefs,
   onChangePrefs,
+  targetLanguage,
+  onChangeTargetLanguage,
   onBack,
   showFontSizeControls = true,
   showLineHeightControls = true,
@@ -156,6 +161,29 @@ export function ReaderShell({
                 </select>
               </label>
             )}
+
+            {/* Default Translation Language Selector */}
+            <label className="inline-flex items-center gap-1.5 rounded-lg border border-[#263449] bg-[#182235] px-2.5 py-1 text-xs text-slate-200">
+              <Languages className="h-3.5 w-3.5 text-[#38BDF8]" />
+              <span className="sr-only">Translation language</span>
+              <select
+                aria-label="Default translation language"
+                data-testid="toolbar-language-select"
+                value={targetLanguage}
+                onChange={(event) => onChangeTargetLanguage(event.target.value)}
+                className="bg-transparent text-xs text-slate-100 outline-none"
+              >
+                {SUPPORTED_LANGUAGES.map((lang) => (
+                  <option
+                    key={lang.code}
+                    value={lang.code}
+                    className="bg-[#182235]"
+                  >
+                    {lang.label}
+                  </option>
+                ))}
+              </select>
+            </label>
 
             {/* Theme Selector (Reading Area Only) */}
             <div

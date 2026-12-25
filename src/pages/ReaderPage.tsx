@@ -9,6 +9,7 @@ import { ReaderShell } from '../components/ReaderShell'
 import { TxtReader } from '../components/TxtReader'
 import { WordLookupPopover } from '../components/WordLookupPopover'
 import { useWordSelection } from '../hooks/useWordSelection'
+import { loadTargetLanguage, saveTargetLanguage } from '../lib/languages'
 import {
   loadReaderPreferences,
   saveReaderPreferences,
@@ -41,6 +42,9 @@ export function ReaderPage() {
 
   const [prefs, setPrefs] = useState<ReaderPreferences>(() =>
     loadReaderPreferences(),
+  )
+  const [targetLanguage, setTargetLanguage] = useState<string>(() =>
+    loadTargetLanguage(),
   )
   const [loaded, setLoaded] = useState<LoadedBookState | null>(null)
   const [progress, setProgress] = useState(0)
@@ -192,6 +196,11 @@ export function ReaderPage() {
     saveReaderPreferences(next)
   }
 
+  const handleChangeTargetLanguage = (code: string) => {
+    setTargetLanguage(code)
+    saveTargetLanguage(code)
+  }
+
   const handleTxtProgressChange = useCallback(
     (nextProgress: number, scrollRatio: number) => {
       setProgress(nextProgress)
@@ -338,6 +347,8 @@ export function ReaderPage() {
         progress={progress}
         prefs={prefs}
         onChangePrefs={handleChangePrefs}
+        targetLanguage={targetLanguage}
+        onChangeTargetLanguage={handleChangeTargetLanguage}
         onBack={handleBack}
         showFontSizeControls={isTxt || isEpub}
         showLineHeightControls={isTxt}
@@ -417,6 +428,8 @@ export function ReaderPage() {
       <WordLookupPopover
         ref={popoverRef}
         selection={selection}
+        targetLanguage={targetLanguage}
+        onChangeTargetLanguage={handleChangeTargetLanguage}
         onClose={clearSelection}
       />
     </>
