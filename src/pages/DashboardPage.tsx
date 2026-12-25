@@ -12,20 +12,33 @@ import { Link } from 'react-router-dom'
 import { BookCover } from '../components/BookCover'
 import { useLibrary } from '../hooks/useLibrary'
 import { formatFileSize } from '../lib/validation'
+import {
+  getTotalReadingMinutes,
+  loadReadingStats,
+} from '../services/statsStorage'
 import { getVocabularyCount } from '../services/vocabularyService'
 
 export function DashboardPage() {
   const { books, loading, error } = useLibrary()
   const [wordsLearned, setWordsLearned] = useState<number | null>(null)
+  const [totalReadingMinutes, setTotalReadingMinutes] = useState<number | null>(
+    null,
+  )
 
   useEffect(() => {
     let active = true
-    getVocabularyCount()
-      .then((count) => {
-        if (active) setWordsLearned(count)
+    Promise.all([getVocabularyCount(), loadReadingStats()])
+      .then(([count, stats]) => {
+        if (active) {
+          setWordsLearned(count)
+          setTotalReadingMinutes(getTotalReadingMinutes(stats))
+        }
       })
       .catch(() => {
-        if (active) setWordsLearned(0)
+        if (active) {
+          setWordsLearned(0)
+          setTotalReadingMinutes(0)
+        }
       })
     return () => {
       active = false
@@ -40,11 +53,7 @@ export function DashboardPage() {
   const recentBooks = books.slice(0, 4)
 
   const startedCount = books.filter((book) => book.lastOpenedAt !== null).length
-  const completedCount = books.filter((book) => book.progress >= 100).length
-  const totalReadingMinutes = books.reduce(
-    (sum, book) => sum + book.readingTimeMinutes,
-    0,
-  )
+  const completedCount = books.filter((book) => book.progress >= 95).length
 
   const stats = [
     {
@@ -69,7 +78,8 @@ export function DashboardPage() {
     },
     {
       label: 'Reading Time',
-      value: loading ? '—' : `${totalReadingMinutes} min`,
+      value:
+        totalReadingMinutes === null ? '—' : `${totalReadingMinutes} min`,
       icon: Clock,
     },
   ]

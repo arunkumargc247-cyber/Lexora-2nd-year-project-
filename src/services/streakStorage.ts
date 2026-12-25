@@ -1,6 +1,11 @@
 import localforage from 'localforage'
 import type { StreakData } from '../types/streak'
 import {
+  clearAllReadingStats,
+  recordDailyReadingSeconds,
+  recordDistinctWordLookup,
+} from './statsStorage'
+import {
   addDays,
   createInitialStreakData,
   ensureDayRollover,
@@ -134,17 +139,40 @@ function enqueueUpdate(
 export async function addReadingSecondsToStreak(
   seconds: number,
 ): Promise<StreakData> {
-  const snap = await enqueueUpdate((current, today) =>
-    recordReadingSeconds(current, seconds, today),
-  )
+  const today = getEffectiveToday()
+  const [snap] = await Promise.all([
+    enqueueUpdate((current, day) => recordReadingSeconds(current, seconds, day)),
+    recordDailyReadingSeconds(today, seconds),
+  ])
   return snap.data
 }
 
 export async function addWordToStreak(word: string): Promise<StreakData> {
-  const snap = await enqueueUpdate((current, today) =>
-    recordWordActivity(current, word, today),
-  )
+  const [snap] = await Promise.all([
+    enqueueUpdate((current, today) => recordWordActivity(current, word, today)),
+    recordDistinctWordLookup(word),
+  ])
   return snap.data
+}
+
+export async function clearStreakAndStats(): Promise<void> {
+  devSimulatedDate = null
+  devSimulatedEvening = false
+  const today = getLocalDateString()
+  const fresh = createInitialStreakData(today)
+  await Promise.all([
+    streakStore.setItem(STREAK_KEY, fresh),
+    streakStore.removeItem(CELEBRATED_DATE_KEY),
+    streakStore.removeItem(ACK_FREEZE_DATE_KEY),
+    clearAllReadingStats(),
+  ])
+  notify({
+    data: fresh,
+    today,
+    celebratedDate: null,
+    acknowledgedFreezeDate: null,
+    simulatedEvening: false,
+  })
 }
 
 export async function rolloverStreakDay(): Promise<StreakData> {

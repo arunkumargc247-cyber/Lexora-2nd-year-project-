@@ -117,3 +117,42 @@ export async function recordReview(
 export async function deleteWord(id: string): Promise<void> {
   await vocabularyStore.removeItem(id)
 }
+
+export async function clearAllVocabulary(): Promise<void> {
+  await vocabularyStore.clear()
+}
+
+export async function importVocabularyEntries(
+  entries: VocabularyEntry[],
+): Promise<{ added: number; skipped: number }> {
+  const existing = await listWords()
+  const existingKeys = new Set(
+    existing.map((item) => `${item.bookId}::${item.wordKey}`),
+  )
+
+  let added = 0
+  let skipped = 0
+
+  for (const raw of entries) {
+    const word = raw.word.trim()
+    const wordKey = normalizeWordKey(word)
+    const compositeKey = `${raw.bookId}::${wordKey}`
+
+    if (!wordKey || existingKeys.has(compositeKey)) {
+      skipped += 1
+      continue
+    }
+
+    const entry: VocabularyEntry = {
+      ...raw,
+      id: crypto.randomUUID(),
+      word,
+      wordKey,
+    }
+    await vocabularyStore.setItem(entry.id, entry)
+    existingKeys.add(compositeKey)
+    added += 1
+  }
+
+  return { added, skipped }
+}

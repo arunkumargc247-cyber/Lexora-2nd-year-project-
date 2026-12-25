@@ -145,6 +145,15 @@ export async function deleteBook(id: string): Promise<void> {
   ])
 }
 
+export async function clearEntireLibrary(): Promise<void> {
+  await Promise.all([
+    metaStore.clear(),
+    fileStore.clear(),
+    epubLocationsStore.clear(),
+    appStore.setItem(SAMPLE_SEEDED_KEY, true),
+  ])
+}
+
 export async function restoreSampleBook(): Promise<BookMetadata | null> {
   const blob = new Blob([sampleStoryText], { type: 'text/plain;charset=utf-8' })
   const contentHash = await computeContentHash(blob)

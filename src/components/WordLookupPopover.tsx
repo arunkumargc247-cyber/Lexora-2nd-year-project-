@@ -19,6 +19,7 @@ import {
   useRef,
   useState,
 } from 'react'
+import { loadDictionaryPreferences } from '../lib/dictionaryPrefs'
 import { getLanguageLabel, SUPPORTED_LANGUAGES } from '../lib/languages'
 import type { SelectedWordInfo } from '../lib/textSelection'
 import { lookupWord } from '../services/dictionaryService'
@@ -125,6 +126,7 @@ export const WordLookupPopover = forwardRef<HTMLDivElement, WordLookupPopoverPro
   ) {
     const innerRef = useRef<HTMLDivElement | null>(null)
     const audioRef = useRef<HTMLAudioElement | null>(null)
+    const autoPlayedKeyRef = useRef<string | null>(null)
 
     const setMergedRef = useCallback(
       (node: HTMLDivElement | null) => {
@@ -226,6 +228,70 @@ export const WordLookupPopover = forwardRef<HTMLDivElement, WordLookupPopoverPro
       return () => window.removeEventListener('keydown', handleKeyDown)
     }, [selection, onClose])
 
+    const playAudioForWord = useCallback(
+      (targetWord: string, apiAudioUrl?: string) => {
+        const dictPrefs = loadDictionaryPreferences()
+        if (audioRef.current) {
+          audioRef.current.pause()
+          audioRef.current.currentTime = 0
+          audioRef.current = null
+        }
+        if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+          window.speechSynthesis.cancel()
+        }
+        setIsPlaying(false)
+
+        const speakWithTts = () => {
+          if (!hasSpeechSupport) {
+            setIsPlaying(false)
+            return
+          }
+          window.speechSynthesis.cancel()
+          const utterance = new SpeechSynthesisUtterance(targetWord)
+          utterance.lang = 'en-US'
+          utterance.rate = dictPrefs.speechRate
+          if (dictPrefs.preferredVoiceUri) {
+            const matchedVoice = window.speechSynthesis
+              .getVoices()
+              .find((v) => v.voiceURI === dictPrefs.preferredVoiceUri)
+            if (matchedVoice) {
+              utterance.voice = matchedVoice
+            }
+          }
+          utterance.onend = () => setIsPlaying(false)
+          utterance.onerror = () => setIsPlaying(false)
+          setIsPlaying(true)
+          window.speechSynthesis.speak(utterance)
+        }
+
+        if (apiAudioUrl) {
+          const audio = new Audio(apiAudioUrl)
+          audio.playbackRate = dictPrefs.speechRate
+          audioRef.current = audio
+          setIsPlaying(true)
+          audio.onended = () => {
+            if (audioRef.current === audio) {
+              audioRef.current = null
+              setIsPlaying(false)
+            }
+          }
+          audio.onerror = () => {
+            if (audioRef.current === audio) {
+              audioRef.current = null
+            }
+            speakWithTts()
+          }
+          void audio.play().catch(() => {
+            speakWithTts()
+          })
+          return
+        }
+
+        speakWithTts()
+      },
+      [hasSpeechSupport],
+    )
+
     // Fetch dictionary entry when selected word changes
     useEffect(() => {
       if (!selection) return
@@ -238,6 +304,14 @@ export const WordLookupPopover = forwardRef<HTMLDivElement, WordLookupPopoverPro
           setResolvedLookup({ key: targetKey, result })
           if (result.status === 'found') {
             void addWordToStreak(result.entry.word)
+            const dictPrefs = loadDictionaryPreferences()
+            if (
+              dictPrefs.autoPlayPronunciation &&
+              autoPlayedKeyRef.current !== targetKey
+            ) {
+              autoPlayedKeyRef.current = targetKey
+              playAudioForWord(result.entry.word, result.entry.audioUrl)
+            }
           }
         }
       })
@@ -245,7 +319,7 @@ export const WordLookupPopover = forwardRef<HTMLDivElement, WordLookupPopoverPro
       return () => {
         cancelled = true
       }
-    }, [selection, retryTick])
+    }, [selection, retryTick, playAudioForWord])
 
     // Check if the word is already saved for the current book
     useEffect(() => {
@@ -391,47 +465,9 @@ export const WordLookupPopover = forwardRef<HTMLDivElement, WordLookupPopoverPro
     const apiAudioUrl = entry?.audioUrl
     const canSpeak = Boolean(apiAudioUrl) || hasSpeechSupport
 
-    const speakWithBrowserTts = (text: string) => {
-      if (!hasSpeechSupport) {
-        setIsPlaying(false)
-        return
-      }
-      window.speechSynthesis.cancel()
-      const utterance = new SpeechSynthesisUtterance(text)
-      utterance.lang = 'en-US'
-      utterance.onend = () => setIsPlaying(false)
-      utterance.onerror = () => setIsPlaying(false)
-      setIsPlaying(true)
-      window.speechSynthesis.speak(utterance)
-    }
-
     const handlePlayPronunciation = () => {
       const targetWord = entry?.word ?? selection.word
-      stopAudio()
-
-      if (apiAudioUrl) {
-        const audio = new Audio(apiAudioUrl)
-        audioRef.current = audio
-        setIsPlaying(true)
-        audio.onended = () => {
-          if (audioRef.current === audio) {
-            audioRef.current = null
-            setIsPlaying(false)
-          }
-        }
-        audio.onerror = () => {
-          if (audioRef.current === audio) {
-            audioRef.current = null
-          }
-          speakWithBrowserTts(targetWord)
-        }
-        void audio.play().catch(() => {
-          speakWithBrowserTts(targetWord)
-        })
-        return
-      }
-
-      speakWithBrowserTts(targetWord)
+      playAudioForWord(targetWord, apiAudioUrl)
     }
 
     const handleSaveWord = async () => {
