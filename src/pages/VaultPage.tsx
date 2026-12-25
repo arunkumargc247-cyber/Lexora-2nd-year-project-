@@ -515,12 +515,13 @@ export function VaultPage() {
         </div>
       )}
 
-      <FlashcardReview
-        open={reviewOpen}
-        words={words}
-        onRecordReview={handleRecordReview}
-        onClose={() => setReviewOpen(false)}
-      />
+      {reviewOpen && (
+        <FlashcardReview
+          words={words}
+          onRecordReview={handleRecordReview}
+          onClose={() => setReviewOpen(false)}
+        />
+      )}
 
       <ConfirmDialog
         open={wordToDelete !== null}

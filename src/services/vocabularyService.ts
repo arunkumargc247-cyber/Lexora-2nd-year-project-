@@ -4,6 +4,7 @@ import type {
   SaveVocabularyInput,
   VocabularyEntry,
 } from '../types/vocabulary'
+import { addWordToStreak } from './streakStorage'
 
 const vocabularyStore = localforage.createInstance({
   name: 'lexora',
@@ -77,6 +78,7 @@ export async function saveWord(
   }
 
   await vocabularyStore.setItem(entry.id, entry)
+  void addWordToStreak(entry.word)
   return { entry, duplicate: false }
 }
 

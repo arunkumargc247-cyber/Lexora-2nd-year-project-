@@ -6,6 +6,7 @@ import {
   Settings,
 } from 'lucide-react'
 import { NavLink, Outlet } from 'react-router-dom'
+import { StreakStatusText } from './StreakStatusText'
 
 const NAV_ITEMS = [
   { to: '/', label: 'Dashboard', icon: LayoutDashboard, end: true },
@@ -49,13 +50,14 @@ export function AppLayout() {
           ))}
         </nav>
 
-        <div className="border-t border-[#263449] px-6 py-4 text-xs text-slate-500">
-          Offline-first local reader
+        <div className="space-y-1.5 border-t border-[#263449] px-5 py-4">
+          <StreakStatusText />
+          <p className="text-xs text-slate-500">Offline-first local reader</p>
         </div>
       </aside>
 
       {/* Mobile Top Header */}
-      <header className="sticky top-0 z-30 flex h-14 items-center justify-between border-b border-[#263449] bg-[#0B0F19]/95 px-4 backdrop-blur-sm md:hidden">
+      <header className="sticky top-0 z-30 flex h-14 items-center justify-between gap-2 border-b border-[#263449] bg-[#0B0F19]/95 px-4 backdrop-blur-sm md:hidden">
         <div className="flex items-center gap-2.5">
           <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-[#38BDF8]/15 text-[#38BDF8]">
             <BookOpen className="h-4 w-4" />
@@ -64,6 +66,7 @@ export function AppLayout() {
             LEXORA
           </span>
         </div>
+        <StreakStatusText compact />
       </header>
 
       {/* Main Content Area */}

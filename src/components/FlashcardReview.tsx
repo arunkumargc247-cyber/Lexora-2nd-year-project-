@@ -14,7 +14,6 @@ import type { ReviewStatus, VocabularyEntry } from '../types/vocabulary'
 export type ReviewFilter = 'all' | 'learning' | 'new'
 
 interface FlashcardReviewProps {
-  open: boolean
   words: VocabularyEntry[]
   onRecordReview: (
     id: string,
@@ -30,13 +29,12 @@ const FILTER_OPTIONS: ReadonlyArray<{ value: ReviewFilter; label: string }> = [
 ]
 
 export function FlashcardReview({
-  open,
   words,
   onRecordReview,
   onClose,
-}: FlashcardReviewProps) {
+}: Omit<FlashcardReviewProps, 'open'>) {
   const [filter, setFilter] = useState<ReviewFilter>('all')
-  const [sessionWords, setSessionWords] = useState<VocabularyEntry[]>([])
+  const [sessionWords, setSessionWords] = useState<VocabularyEntry[]>(() => words)
   const [currentIndex, setCurrentIndex] = useState(0)
   const [showAnswer, setShowAnswer] = useState(false)
   const [knownCount, setKnownCount] = useState(0)
@@ -66,15 +64,12 @@ export function FlashcardReview({
     setIsCompleted(false)
   }
 
-  useEffect(() => {
-    if (!open) return
-    startDeck(filter, words)
-    // Snapshot deck when modal opens or filter changes; don't reset mid-session when words update
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, filter])
+  const handleSelectFilter = (nextFilter: ReviewFilter) => {
+    setFilter(nextFilter)
+    startDeck(nextFilter, words)
+  }
 
   useEffect(() => {
-    if (!open) return
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
         onClose()
@@ -82,9 +77,7 @@ export function FlashcardReview({
     }
     window.addEventListener('keydown', handleKeyDown)
     return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [open, onClose])
-
-  if (!open) return null
+  }, [onClose])
 
   const currentCard = sessionWords[currentIndex] ?? null
 
@@ -143,7 +136,7 @@ export function FlashcardReview({
                   key={opt.value}
                   type="button"
                   aria-pressed={filter === opt.value}
-                  onClick={() => setFilter(opt.value)}
+                  onClick={() => handleSelectFilter(opt.value)}
                   className={`rounded-md px-2.5 py-1 font-medium transition-colors ${
                     filter === opt.value
                       ? 'bg-[#38BDF8] text-[#0B0F19]'

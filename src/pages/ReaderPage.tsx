@@ -8,6 +8,7 @@ import { PdfReader } from '../components/PdfReader'
 import { ReaderShell } from '../components/ReaderShell'
 import { TxtReader } from '../components/TxtReader'
 import { WordLookupPopover } from '../components/WordLookupPopover'
+import { useReadingActivity } from '../hooks/useReadingActivity'
 import { useWordSelection } from '../hooks/useWordSelection'
 import { loadTargetLanguage, saveTargetLanguage } from '../lib/languages'
 import {
@@ -59,6 +60,8 @@ export function ReaderPage() {
       popoverRef,
       enabled: Boolean(loaded),
     })
+
+  const { markActivity } = useReadingActivity(Boolean(loaded))
 
   // PDF reader state
   const [pdfPage, setPdfPage] = useState(1)
@@ -252,6 +255,7 @@ export function ReaderPage() {
 
   const handlePdfPageChange = (nextPage: number) => {
     if (pdfNumPages <= 0) return
+    markActivity()
     clearSelection()
     const clamped = Math.max(1, Math.min(pdfNumPages, nextPage))
     setPdfPage(clamped)
@@ -259,6 +263,7 @@ export function ReaderPage() {
   }
 
   const handlePdfZoomChange = (nextZoom: number) => {
+    markActivity()
     clearSelection()
     setPdfFitToWidth(false)
     setPdfZoom(nextZoom)
@@ -267,6 +272,7 @@ export function ReaderPage() {
   }
 
   const handleToggleFitToWidth = () => {
+    markActivity()
     clearSelection()
     const nextFit = !pdfFitToWidth
     setPdfFitToWidth(nextFit)
@@ -278,11 +284,12 @@ export function ReaderPage() {
 
   const handleEpubLocationChange = useCallback(
     (cfi: string, nextProgress: number) => {
+      markActivity()
       setProgress(nextProgress)
       if (!id) return
       void updateEpubProgress(id, cfi, nextProgress)
     },
-    [id],
+    [id, markActivity],
   )
 
   const handleBack = () => {
@@ -417,6 +424,7 @@ export function ReaderPage() {
             onReadyChange={setEpubReady}
             onWordSelect={selectFromExternalRange}
             onClearSelection={clearSelection}
+            onActivity={markActivity}
           />
         ) : (
           <div className="mx-auto max-w-xl px-6 py-16 text-center font-sans">

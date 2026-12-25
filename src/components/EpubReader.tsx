@@ -39,6 +39,7 @@ interface EpubReaderProps {
     iframeElement?: HTMLElement | null,
   ) => void
   onClearSelection?: () => void
+  onActivity?: () => void
 }
 
 const FONT_OBFUSCATION_URIS = new Set([
@@ -173,6 +174,7 @@ export const EpubReader = forwardRef<EpubReaderHandle, EpubReaderProps>(
       onReadyChange,
       onWordSelect,
       onClearSelection,
+      onActivity,
     },
     ref,
   ) {
@@ -190,6 +192,7 @@ export const EpubReader = forwardRef<EpubReaderHandle, EpubReaderProps>(
     const onReadyChangeRef = useRef(onReadyChange)
     const onWordSelectRef = useRef(onWordSelect)
     const onClearSelectionRef = useRef(onClearSelection)
+    const onActivityRef = useRef(onActivity)
 
     useEffect(() => {
       themeRef.current = theme
@@ -200,6 +203,7 @@ export const EpubReader = forwardRef<EpubReaderHandle, EpubReaderProps>(
       onReadyChangeRef.current = onReadyChange
       onWordSelectRef.current = onWordSelect
       onClearSelectionRef.current = onClearSelection
+      onActivityRef.current = onActivity
     }, [
       theme,
       fontSize,
@@ -209,6 +213,7 @@ export const EpubReader = forwardRef<EpubReaderHandle, EpubReaderProps>(
       onReadyChange,
       onWordSelect,
       onClearSelection,
+      onActivity,
     ])
 
     const [loading, setLoading] = useState(true)
@@ -239,6 +244,7 @@ export const EpubReader = forwardRef<EpubReaderHandle, EpubReaderProps>(
       let resizeObserver: ResizeObserver | null = null
 
       const handleKeyDown = (event: KeyboardEvent) => {
+        onActivityRef.current?.()
         const target = event.target as HTMLElement | null
         const tag = target?.tagName?.toLowerCase()
         if (tag === 'input' || tag === 'textarea' || tag === 'select') {
@@ -260,6 +266,7 @@ export const EpubReader = forwardRef<EpubReaderHandle, EpubReaderProps>(
       }
 
       const handleTouchStart = (event: TouchEvent) => {
+        onActivityRef.current?.()
         if (event.touches.length !== 1) return
         touchStartRef.current = {
           x: event.touches[0].clientX,
@@ -287,6 +294,7 @@ export const EpubReader = forwardRef<EpubReaderHandle, EpubReaderProps>(
         _event: MouseEvent,
         contents?: Contents,
       ) => {
+        onActivityRef.current?.()
         window.setTimeout(() => {
           const sel = contents?.window?.getSelection()
           if (!sel || sel.isCollapsed) {
@@ -296,6 +304,7 @@ export const EpubReader = forwardRef<EpubReaderHandle, EpubReaderProps>(
       }
 
       const handleSelected = (cfiRange: string, contents: Contents) => {
+        onActivityRef.current?.()
         const iframeEl =
           (contents.window?.frameElement as HTMLElement | null) ??
           viewerHostRef.current?.querySelector('iframe') ??

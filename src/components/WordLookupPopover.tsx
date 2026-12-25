@@ -22,6 +22,7 @@ import {
 import { getLanguageLabel, SUPPORTED_LANGUAGES } from '../lib/languages'
 import type { SelectedWordInfo } from '../lib/textSelection'
 import { lookupWord } from '../services/dictionaryService'
+import { addWordToStreak } from '../services/streakStorage'
 import {
   translateText,
   type TranslationResult,
@@ -235,6 +236,9 @@ export const WordLookupPopover = forwardRef<HTMLDivElement, WordLookupPopoverPro
       void lookupWord(selection.lookupTerm).then((result) => {
         if (!cancelled) {
           setResolvedLookup({ key: targetKey, result })
+          if (result.status === 'found') {
+            void addWordToStreak(result.entry.word)
+          }
         }
       })
 

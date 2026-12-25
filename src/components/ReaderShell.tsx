@@ -1,6 +1,7 @@
 import { AlignJustify, ArrowLeft, Languages } from 'lucide-react'
 import type { ReactNode, RefObject } from 'react'
 import { SUPPORTED_LANGUAGES } from '../lib/languages'
+import { StreakStatusText } from './StreakStatusText'
 import {
   FONT_SIZE_STEP,
   LINE_HEIGHT_OPTIONS,
@@ -88,8 +89,12 @@ export function ReaderShell({
             </div>
           </div>
 
-          {/* Right: Progress + Format-Specific Controls + Theme */}
+          {/* Right: Streak + Progress + Format-Specific Controls + Theme */}
           <div className="flex flex-wrap items-center gap-2 sm:gap-2.5">
+            <span className="rounded-md border border-[#263449] bg-[#182235] px-2.5 py-1">
+              <StreakStatusText compact />
+            </span>
+
             {/* Progress Pill */}
             <span
               aria-label="Reading progress"
